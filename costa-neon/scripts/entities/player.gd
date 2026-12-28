@@ -1,0 +1,437 @@
+class_name Player
+extends CharacterBody3D
+## Jogador em 3ª pessoa: a pé, nadando, mirando ou dirigindo; dono da câmera com SpringArm3D.
+
+const WALK := 5.0
+const SPRINT := 8.6
+const CROUCH := 2.3
+const GRAV := 16.0
+
+var vis: HumanBody
+var weapons: Weapons
+var rig: Node3D
+var arm: SpringArm3D
+var cam: Camera3D
+var yaw := 0.0
+var pitch := -0.12
+var hp := 100.0
+var armor := 0.0
+var vehicle: Vehicle
+var aiming := false
+var crouching := false
+var swimming := false
+var sprinting := false
+var dead := false
+var locked := false           ## trava de controle (cenas, prisão)
+var speed := 0.0
+var last_look := 0.0
+var _coyote := 0.0
+var _vy := 0.0
+var _kick := 0.0
+var _shake := 0.0
+var _step := 0.0
+var _hurt_t := 0.0
+var _enter_t := 0.0
+var _fire_face := 0.0
+var _prompt_t := 0.0
+var _prompt: Dictionary = {}
+var _skid := [Vector3.ZERO, Vector3.ZERO]
+var _air_y := 0.0
+var _jump_from := Vector3.ZERO
+var _cs: CollisionShape3D
+
+func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1 | 4
+	floor_max_angle = deg_to_rad(56)
+	floor_snap_length = 0.35
+	_cs = CollisionShape3D.new()
+	var c := CapsuleShape3D.new()
+	c.radius = 0.32
+	c.height = 1.76
+	_cs.shape = c
+	_cs.position.y = 0.89
+	add_child(_cs)
+	vis = HumanBody.new()
+	vis.make_accessories()
+	add_child(vis)
+	apply_look()
+	weapons = Weapons.new(self)
+	add_child(weapons)
+	rig = Node3D.new()
+	rig.top_level = true
+	add_child(rig)
+	arm = SpringArm3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = 0.22
+	arm.shape = sh
+	arm.collision_mask = 1
+	arm.margin = 0.08
+	arm.spring_length = 4.2
+	arm.add_excluded_object(get_rid())
+	rig.add_child(arm)
+	cam = Camera3D.new()
+	cam.fov = 68.0
+	cam.near = 0.12
+	cam.far = 2600.0
+	arm.add_child(cam)
+
+func apply_look() -> void:
+	vis.apply_style(G.style)
+
+func center() -> Vector3:
+	if vehicle: return vehicle.global_position + Vector3.UP * 1.0
+	return global_position + Vector3.UP * (0.75 if crouching else 1.15)
+
+func is_down() -> bool: return dead
+
+func vel() -> Vector3: return vehicle.linear_velocity if vehicle else velocity
+
+func place(p: Vector3, y := 0.0) -> void:
+	if vehicle: exit_vehicle(true)
+	global_position = p
+	velocity = Vector3.ZERO
+	yaw = y
+	vis.rotation.y = y
+	rig.global_position = p + Vector3.UP * 1.5
+
+func look(d: Vector2) -> void:
+	if locked: return
+	var s: float = 0.0042 * G.opt.sens * (0.55 if aiming else 1.0)
+	yaw = wrapf(yaw - d.x * s, -PI, PI)
+	pitch = clampf(pitch - d.y * s * (-1.0 if G.opt.invert_y else 1.0), -1.25, 0.85)
+	last_look = G.time
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not G.is_play(): return
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: look(e.relative)
+	elif e.is_action_pressed("weapon_next"): weapons.next(1)
+	elif e.is_action_pressed("weapon_prev"): weapons.next(-1)
+
+func _process(dt: float) -> void:
+	if vehicle: _sit()
+	if not G.is_play() and not dead: return
+	var g := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if g.length() > 0.05: look(g * dt * 650.0)
+	for i in 6:
+		if Input.is_action_just_pressed("weapon_%d" % (i + 1)): weapons.select(i)
+	if not dead and not locked:
+		if Input.is_action_just_pressed("reload"): weapons.start_reload()
+		_prompt_t -= dt
+		if _prompt_t <= 0.0:
+			_prompt_t = 0.12
+			_scan()
+		if Input.is_action_just_pressed("interact") and _enter_t <= 0.0: _interact()
+	_enter_t -= dt
+	_hurt_t += dt
+	if _hurt_t > 7.0 and hp < 50.0 and not dead: hp = minf(50.0, hp + dt * 4.0)
+	_camera(dt)
+	_ambience()
+
+func _physics_process(dt: float) -> void:
+	if not G.is_play() and not dead: return
+	var ctl := not dead and not locked
+	aiming = ctl and Input.is_action_pressed("aim") and not swimming
+	var fire := ctl and Input.is_action_pressed("fire")
+	if vehicle:
+		_drive(dt, ctl)
+		weapons.gun.visible = false
+		weapons.tick(dt, fire, weapons.cur in [1, 2])
+		return
+	weapons.gun.visible = weapons.cur > 0 and not swimming and not dead
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if ctl else Vector2.ZERO
+	var b := Basis(Vector3.UP, yaw)
+	var dir := b * Vector3(iv.x, 0, iv.y)
+	var wy := MapData.wave(global_position.x, global_position.z, G.time)
+	var off := MapData.shore_d(Vector2(global_position.x, global_position.z)) > -8.0
+	var deep := off and wy - global_position.y > (1.15 if not swimming else 0.95)
+	if deep != swimming:
+		swimming = deep
+		if deep:
+			if velocity.y < -3.0: G.fx.splash(global_position, 1.4)
+			crouching = false
+	if swimming:
+		sprinting = Input.is_action_pressed("sprint") and iv.length() > 0.1
+		var sp := 5.4 if sprinting else 3.0
+		velocity.x = lerpf(velocity.x, dir.x * sp, dt * 4.0)
+		velocity.z = lerpf(velocity.z, dir.z * sp, dt * 4.0)
+		velocity.y = lerpf(velocity.y, clampf((wy - 1.22 - global_position.y) * 5.0, -3.0, 3.0), dt * 6.0)
+		speed = Vector2(velocity.x, velocity.z).length()
+		if speed > 0.3: _face(atan2(-dir.x, -dir.z), dt * 5.0)
+		vis.pose(dt, "swim" if not dead else "dead", speed)
+		move_and_slide()
+		weapons.tick(dt, false, false)
+		return
+	if ctl and Input.is_action_just_pressed("crouch"): crouching = not crouching
+	sprinting = ctl and Input.is_action_pressed("sprint") and iv.length() > 0.3 and not aiming
+	if sprinting: crouching = false
+	var sp := CROUCH if crouching else (SPRINT if sprinting else (2.9 if aiming else WALK))
+	var tv := dir * sp
+	var ac := 12.0 if is_on_floor() else 2.6
+	velocity.x = lerpf(velocity.x, tv.x, minf(dt * ac, 1.0))
+	velocity.z = lerpf(velocity.z, tv.z, minf(dt * ac, 1.0))
+	if is_on_floor():
+		if _vy < -15.0: hurt((-_vy - 14.0) * 7.0, global_position)
+		if _vy < -5.0: Sfx.ui("step", -6.0, 0.7)
+		_coyote = 0.12
+		velocity.y = -1.0
+	else:
+		_coyote -= dt
+		velocity.y -= GRAV * dt
+	if ctl and Input.is_action_just_pressed("jump") and _coyote > 0.0:
+		velocity.y = 6.4
+		_coyote = 0.0
+		crouching = false
+	_vy = velocity.y
+	move_and_slide()
+	speed = Vector2(velocity.x, velocity.z).length()
+	_fire_face = maxf(_fire_face - dt, 0.0)
+	if fire: _fire_face = 0.9
+	var armed := weapons.cur > 0
+	var shooting := (aiming or _fire_face > 0.0) and armed
+	if aiming or _fire_face > 0.0: _face(yaw, dt * 18.0)
+	elif iv.length() > 0.1: _face(atan2(-dir.x, -dir.z), dt * 11.0)
+	weapons.tick(dt, fire, not dead)
+	# pose
+	if dead: vis.pose(dt, "dead")
+	elif weapons.punch_t > 0.0 and weapons.cur == 0: vis.pose(dt, "punch", speed, 0.0, 1.0 - weapons.punch_t)
+	elif shooting: vis.pose(dt, "aim2" if weapons.w().two else "aim1", speed, pitch, 1.0 if crouching else 0.0)
+	elif not is_on_floor() and _coyote <= 0.0: vis.pose(dt, "air")
+	elif crouching: vis.pose(dt, "crouch", speed)
+	else: vis.pose(dt, "move", speed)
+	_step += speed * dt
+	if _step > (2.3 if sprinting else 1.7) and is_on_floor():
+		_step = 0.0
+		Sfx.ui("step", -20.0 if crouching else -13.0, randf_range(0.85, 1.15))
+		if sprinting and MapData.district(Vector2(global_position.x, global_position.z)) == MapData.D.PRAIA: G.fx.dust(global_position, 0.6, Color(0.9, 0.78, 0.56, 0.35))
+	if global_position.y < -26.0: place(Vector3(global_position.x, 2.0, global_position.z).limit_length(900.0))
+
+func _face(y: float, f: float) -> void:
+	vis.rotation.y = lerp_angle(vis.rotation.y, y, minf(f, 1.0))
+
+# ---------------------------------------------------------------- veículo
+func _drive(dt: float, ctl: bool) -> void:
+	var v := vehicle
+	global_position = v.global_position + Vector3.UP * 0.2
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if ctl else Vector2.ZERO
+	if ctl and G.touch_ui and G.touch_ui.visible and G.touch_ui.drive_axis() != 0.0: iv.y = -G.touch_ui.drive_axis()
+	v.throttle = clampf(-iv.y * 1.3, -1.0, 1.0)
+	v.steer = -iv.x
+	v.hand = ctl and Input.is_action_pressed("handbrake")
+	v.brake = 1.0 if (v.throttle < -0.1 and v.fwd_speed > 1.0) or v.hand else 0.0
+	if ctl and Input.is_action_just_pressed("headlights"): v.lights = not v.lights
+	if ctl and Input.is_action_just_pressed("horn"):
+		if v.is_cop: v.siren = not v.siren
+		else:
+			Sfx.play("horn", v.global_position, 0.0, 0.85 if v.mass > 2000.0 else 1.0)
+			G.pop.alarm(v.global_position, 9.0, false)
+	if ctl and Input.is_action_just_pressed("radio"): G.hint.emit(Sfx.next_station())
+	vis.pose(dt, "ride" if v.is_moto or v.kind == "jet" else "sit", 0.0, 0.0, v.steer)
+	# derrapagem: marcas e fumaça
+	if not v.is_boat:
+		var sk := v.slip > 3.2 and v.grounded >= 2
+		Sfx.loop("skid", clampf((v.slip - 2.6) * 0.16, 0.0, 0.7) if v.grounded >= 2 else 0.0, 0.9 + v.slip * 0.02)
+		for i in 2:
+			var p := v.global_transform * Vector3((-1 if i == 0 else 1) * (v.spec.w * 0.5 - 0.13), 0.0, v.spec.zr)
+			if sk:
+				if _skid[i] != Vector3.ZERO: G.fx.skid(_skid[i], p)
+				if randf() < 0.35: G.fx.dust(p, 1.2, Color(0.8, 0.8, 0.82, 0.30))
+				_skid[i] = p
+			else: _skid[i] = Vector3.ZERO
+		# salto cinematográfico
+		if v.grounded == 0:
+			if v.air_time < 0.05: _jump_from = v.global_position
+			_air_y = maxf(_air_y, v.air_time)
+		elif _air_y > 0.0:
+			var dist := Vector2(v.global_position.x - _jump_from.x, v.global_position.z - _jump_from.z).length()
+			if _air_y > 1.1 and dist > 18.0:
+				G.stats.jumps += 1
+				G.add_money(int(dist * 4.0))
+				G.say("SALTO INSANO!", "%.0f m  •  %.1f s no ar  •  +$%d" % [dist, _air_y, int(dist * 4.0)])
+				if G.secret_sys: G.secret_sys.on_jump(_jump_from, dist)
+			_air_y = 0.0
+
+func enter_vehicle(v: Vehicle) -> void:
+	var occupied := v.npc_driver
+	if occupied:
+		G.pop.eject_driver(v)
+		G.police.crime("roubo_viatura" if v.is_cop else "roubo", v.global_position)
+	elif not v.mission_lock and v.get_meta("owned", false) == false:
+		if v.is_cop: G.police.crime("roubo_viatura", v.global_position)
+		elif G.pop.witness(v.global_position, 22.0): G.police.crime("roubo", v.global_position)
+	if not v.has_meta("stolen"):
+		v.set_meta("stolen", true)
+		G.stats.stolen += 1
+	G.traffic.release(v)
+	v.npc_driver = false
+	v.driver = self
+	v.lights = G.sky.night > 0.2
+	v.set_mode(Vehicle.M.DYN)
+	vehicle = v
+	arm.add_excluded_object(v.get_rid())
+	_cs.disabled = true
+	v.show_driver(false)
+	reparent_vis(true)
+	_enter_t = 0.6
+	crouching = false
+	aiming = false
+	velocity = Vector3.ZERO
+	yaw = v.global_rotation.y
+	last_look = -10.0
+	Sfx.play("crash", v.global_position, -14.0, 1.9)
+	if G.missions: G.missions.on_enter(v)
+	G.hud.car_name()
+
+func reparent_vis(inside: bool) -> void:
+	vis.top_level = inside
+	if inside: _sit()
+	else: vis.transform = Transform3D.IDENTITY
+
+func _sit() -> void: ## acompanha o banco (e a inclinação das motos) sem trocar de pai
+	vis.global_transform = vehicle.vis.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * 0.92), vehicle.seat())
+
+func exit_vehicle(forced := false) -> void:
+	var v := vehicle
+	if v == null: return
+	if not forced and v.linear_velocity.length() > 14.0:
+		G.hint.emit("Reduza a velocidade para sair")
+		return
+	reparent_vis(false)
+	vehicle = null
+	v.driver = null
+	v.throttle = 0.0; v.steer = 0.0; v.brake = 0.4; v.hand = true
+	if not v.is_boat: v.lights = false
+	arm.remove_excluded_object(v.get_rid())
+	_cs.disabled = false
+	var p := v.door()
+	# tenta esquerda, direita, topo
+	var ss := get_world_3d().direct_space_state
+	for c: Vector3 in [v.door(), v.global_transform * Vector3(v.spec.w * 0.5 + 0.75, 0.2, 0.2), v.global_position + Vector3.UP * 2.0]:
+		var q := PhysicsRayQueryParameters3D.create(v.global_position + Vector3.UP * 1.0, c + Vector3.UP * 0.8, 1 | 4, [v.get_rid()])
+		p = c
+		if ss.intersect_ray(q).is_empty(): break
+	p.y = maxf(p.y, MapData.height(p.x, p.z) + 0.1)
+	global_position = p
+	velocity = v.linear_velocity * 0.4
+	velocity.y = 1.0
+	vis.rotation.y = v.global_rotation.y
+	_enter_t = 0.5
+	Sfx.loop("engine", 0.0)
+	Sfx.loop("skid", 0.0)
+	Sfx.loop("music", 0.0)
+	G.traffic.adopt(v)
+	if G.missions: G.missions.on_exit(v)
+
+# ---------------------------------------------------------------- interação
+func _scan() -> void:
+	_prompt = {}
+	if vehicle:
+		if vehicle.linear_velocity.length() < 2.0 and G.missions: _prompt = G.missions.prompt_at(global_position, true)
+	else:
+		if G.missions: _prompt = G.missions.prompt_at(global_position, false)
+		if _prompt.is_empty() and G.secret_sys: _prompt = G.secret_sys.prompt_at(global_position)
+		if _prompt.is_empty():
+			var v: Vehicle = G.traffic.nearest(global_position, 3.4)
+			if v: _prompt = {text = ("Roubar " if v.npc_driver else "Entrar: ") + v.spec.nome, call = enter_vehicle.bind(v)}
+	G.hud.prompt(_prompt.get("text", ""))
+
+func _interact() -> void:
+	_scan()
+	if not _prompt.is_empty(): (_prompt.call as Callable).call()
+	elif vehicle: exit_vehicle()
+
+# ---------------------------------------------------------------- dano
+func hurt(d: float, _from: Vector3) -> void:
+	if dead or not G.is_play(): return
+	if vehicle: d *= 0.45
+	_hurt_t = 0.0
+	var a := minf(armor, d * 0.75)
+	armor -= a
+	hp -= d - a
+	vis.hit_flash()
+	G.hud.hurt_flash(clampf(d / 25.0, 0.25, 1.0))
+	G.vibrate(40)
+	if hp <= 0.0:
+		hp = 0.0
+		dead = true
+		if vehicle: exit_vehicle(true)
+		G.main.game_over("wasted")
+
+## chamado por tiros de NPC
+func hit(d: float, point: Vector3, dir: Vector3, _bp := false) -> void:
+	G.fx.hit_person(point, dir)
+	hurt(d, point - dir * 10.0)
+
+func revive(p: Vector3) -> void:
+	dead = false
+	locked = false
+	hp = 100.0
+	armor = 0.0
+	swimming = false
+	place(p)
+
+func kick(k: float) -> void:
+	_kick += k
+	yaw += deg_to_rad(randf_range(-0.3, 0.3) * k)
+
+func shake(s: float) -> void: _shake = maxf(_shake, s)
+
+# ---------------------------------------------------------------- câmera e som ambiente
+func _camera(dt: float) -> void:
+	var tp: Vector3
+	var ln: float
+	var fov := 68.0
+	var side := 0.0
+	if vehicle:
+		var s := vehicle.linear_velocity.length()
+		tp = vehicle.global_position + Vector3.UP * maxf(1.7 if not vehicle.is_boat else 2.3, vehicle.spec.roof * 0.98)
+		ln = 5.6 + s * 0.035 + (2.6 if vehicle.is_boat else 0.0) + maxf(vehicle.spec.l - 4.8, 0.0) * 0.85
+		fov = lerpf(66.0, 84.0, clampf(s / 48.0, 0.0, 1.0))
+		if aiming:
+			ln = 4.2
+			fov = 55.0
+		elif G.time - last_look > 1.4 and s > 2.0:
+			var back := vehicle.fwd_speed < -2.0
+			var ty := vehicle.global_rotation.y + (PI if back else 0.0)
+			yaw = lerp_angle(yaw, ty, minf(dt * 2.6, 1.0))
+			pitch = lerpf(pitch, -0.13, minf(dt * 2.0, 1.0))
+		rig.global_position = tp
+	else:
+		tp = global_position + Vector3.UP * (1.05 if crouching else (1.45 if not swimming else 1.75))
+		if dead: tp = global_position + Vector3.UP * 0.8
+		ln = 1.75 if aiming else (4.6 if sprinting else 3.9)
+		side = 0.55 if aiming else 0.28
+		fov = 50.0 if aiming else (74.0 if sprinting else 68.0)
+		if aiming: tp.y += 0.10
+		rig.global_position = Vector3(lerpf(rig.global_position.x, tp.x, minf(dt * 24.0, 1.0)), lerpf(rig.global_position.y, tp.y, minf(dt * 14.0, 1.0)), lerpf(rig.global_position.z, tp.z, minf(dt * 24.0, 1.0)))
+		if rig.global_position.distance_to(tp) > 6.0: rig.global_position = tp
+	_kick = lerpf(_kick, 0.0, minf(dt * 9.0, 1.0))
+	pitch = clampf(pitch + deg_to_rad(_kick) * dt * 5.0, -1.25, 0.85)
+	arm.position.x = 0.0
+	rig.rotation = Vector3(0, yaw, 0)
+	arm.rotation = Vector3(pitch, 0, 0)
+	arm.position = Vector3(lerpf(arm.position.x, side, 1.0), 0, 0)
+	arm.spring_length = lerpf(arm.spring_length, ln, minf(dt * 9.0, 1.0))
+	cam.fov = lerpf(cam.fov, fov, minf(dt * 8.0, 1.0))
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - dt * 1.7)
+		cam.h_offset = randf_range(-1, 1) * _shake * 0.22
+		cam.v_offset = randf_range(-1, 1) * _shake * 0.22
+
+func _ambience() -> void:
+	var p := cam.global_position
+	var sd := MapData.shore_d(Vector2(p.x, p.z))
+	Sfx.loop("sea", clampf(1.0 - absf(sd) / 170.0, 0.0, 1.0) * 0.55 if sd < 0.0 else 0.5)
+	var h := clampf(p.y / 60.0, 0.0, 1.0)
+	var sp := vel().length()
+	Sfx.loop("wind", clampf(0.10 + h * 0.5 + sp / 60.0, 0.0, 0.8), 0.8 + sp * 0.015)
+	if vehicle and not vehicle.dead:
+		var s: float = absf(vehicle.fwd_speed)
+		var gear := [0.0, 9.0, 18.0, 29.0, 42.0, 80.0]
+		var rpm := 0.0
+		for i in 5:
+			if s >= gear[i] and s < gear[i + 1]: rpm = inverse_lerp(gear[i] * 0.55, gear[i + 1], s)
+		var th: float = absf(vehicle.throttle)
+		Sfx.loop("engine", 0.34 + th * 0.30, (0.62 if vehicle.spec.fam in ["coupe", "truck", "bus"] else 0.78) + rpm * 1.15 + th * 0.12)
+		Sfx.loop("music", 0.42 if Sfx.station < 2 else 0.0)
+	Sfx.loop("siren", 0.8 if vehicle and vehicle.siren else (0.9 if G.police.siren_pos != Vector3.INF else 0.0), 1.0, vehicle.global_position if vehicle and vehicle.siren else (G.police.siren_pos if G.police.siren_pos != Vector3.INF else p))
