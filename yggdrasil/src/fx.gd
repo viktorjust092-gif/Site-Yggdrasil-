@@ -40,7 +40,7 @@ func relampago(a: Vector3, b: Vector3, c: Color, l := .09, vida := .20) -> void:
 func anel(p: Vector2, r: float, c: Color, forca := 1.4, vida := .5) -> void: marca(0, p, r * 1.08, vida, c, forca)
 func explode(p: Vector2, r: float, c: Color, peso := 1.0) -> void:
 	var y := palco.mundo.altura(p); var o := Vector3(p.x, y + .3, p.y); anel(p, r, c, 1.8); marca(5, p, r * .85, 2.6, c, 1.0, randf() * 6, randf()); estouro(o, c, int(10 + r * 5), 3.0 + r * 1.6, .16, .7); estouro(o, c.lightened(.5), 6, 2 + r, .35, .35, 0, 0, 1.8); fumaca(o, c.darkened(.82), int(2 + r), r * .42); part(o + Vector3(0,.4,0), Vector3.ZERO, .22, r * .9, r * .3, Color(c.lightened(.35), 1), 4, 0, 1, 2.2); luz(o + Vector3.UP, c, 7 * peso, .45, 5 + r * 1.6)
-func num(p: Vector3, s: String, c: Color, g := 1.0) -> void: if nums.size() < 60: nums.append({p = p + Vector3(randfn(0,.25),0,randfn(0,.25)), s = s, c = c, g = g, t = 0.0, x = randfn(0, 22)})
+func num(p: Vector3, s: String, c: Color, g := 1.0) -> void: if nums.size() < 34: nums.append({p = p + Vector3(randfn(0,.25),0,randfn(0,.25)), s = s, c = c, g = g, t = 0.0, x = randfn(0, 22)})
 func _process(dt: float) -> void:
 	for k in range(marcas.size() - 1, -1, -1):
 		var m: Dictionary = marcas[k]; m.t += dt

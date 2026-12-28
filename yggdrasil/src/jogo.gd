@@ -12,6 +12,7 @@ var hud
 var menus
 var estado := "titulo"
 var t := 0.0
+var lento_t := 0.0
 var visto := {}
 var usados := {}
 var terra := ""
@@ -81,6 +82,8 @@ func _ready() -> void:
 		add_child(b)
 func aplica_op() -> void:
 	palco.qualidade(int(G.op.qual))
+	mundo.raio = 2 if estado == "titulo" or int(G.op.qual) > 1 else 1
+	mundo.centro = Vector2i(99999, 0)
 	fx.dens = [.45, .75, 1.0][int(G.op.qual)]
 	palco.dist_a = G.op.zoom
 func _notification(w: int) -> void:
@@ -107,6 +110,7 @@ func titulo() -> void:
 	G.S = {}
 	get_tree().paused = false
 	palco.titulo = true
+	mundo.raio = 2
 	palco.cine_a = 0
 	var b := 0
 	var p := Terra.centros[b] + Vector2(int(OS.get_environment("TX")) if OS.has_environment("TX") else 46, int(OS.get_environment("TZ")) if OS.has_environment("TZ") else 20)
@@ -138,6 +142,7 @@ func carrega_em(p: Vector2, b: int) -> void:
 	_tira_npcs()
 	jog.p = p
 	palco.titulo = false
+	mundo.raio = 2 if int(G.op.qual) > 1 else 1
 	heroi.visible = false
 	mundo.agua.visible = true
 	palco.cam.fov = 34
@@ -315,6 +320,7 @@ func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
 	G.S.tempo += dt
+	_ritmo(dt)
 	salva_t += dt
 	if salva_t > 45:
 		salva_t = 0
@@ -329,6 +335,17 @@ func _process(dt: float) -> void:
 	_perto()
 	_evento(dt)
 	_musica()
+## no celular, baixa a qualidade sozinho se o aparelho nao acompanha
+func _ritmo(dt: float) -> void:
+	if not OS.has_feature("mobile") or int(G.op.qual) == 0:
+		return
+	lento_t = lento_t + dt if Engine.get_frames_per_second() < 27 else maxf(0, lento_t - dt * 2)
+	if lento_t > 9:
+		lento_t = 0
+		G.op.qual = int(G.op.qual) - 1
+		G.grava_op()
+		aplica_op()
+		hud.aviso("Qualidade ajustada para %s. Mude em Opções." % ["Leve", "Média"][int(G.op.qual)], 5.0)
 func _musica() -> void:
 	if not jog.vivo:
 		return
@@ -665,10 +682,11 @@ func _evento(dt: float) -> void:
 	for e in cb.ini:
 		if e.grupo == "ev" and e.vivo():
 			viv += 1
-	if ev.e > 0 or viv > (2 if ev.t == "defesa" else 0):
+	# depois de 40 s a onda seguinte vem mesmo que alguem tenha ficado preso no cenario
+	if ev.e > 0 or viv > (2 if ev.t == "defesa" else 0) and ev.e > -40.0:
 		return
 	if ev.n >= ev.q:
-		if viv > 0:
+		if viv > 0 and ev.e > -40.0:
 			return
 		var x := ev
 		ev = {}

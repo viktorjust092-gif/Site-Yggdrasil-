@@ -135,9 +135,9 @@ func cria(d: Array, p: Vector2, nv: int, elite := 0, grupo := "") -> Inim:
 func chefe(d: Array, p: Vector2, nv: int, pat: Array, falas := []) -> Inim:
 	var e := cria([d[0], d[2], "chefe", 2.1 if d[2] != "golem" else 1.9, d[4], d[3], 1.0, 1.0, 4.4], p, nv, 0, "chefe")
 	e.chefe = true
-	e.mx = G.vida_monstro(nv) * 300.0
+	e.mx = G.vida_monstro(nv) * 220.0
 	e.hp = e.mx
-	e.dano = G.dano_monstro(nv) * 2.2
+	e.dano = G.dano_monstro(nv) * 1.25
 	e.pat = pat
 	e.falas = falas
 	e.xpk = 140
@@ -233,13 +233,13 @@ func fere(e: Inim, mult: float, el: String, o := {}) -> void:
 func aplica(e: Inim, d: float, el: String, cr: bool, o: Dictionary) -> void:
 	total += d
 	e.hp -= d
-	e.clar = maxf(e.clar, .16 if e.chefe else .7)
+	e.clar = maxf(e.clar, .14 if e.chefe else .42)
 	e.acor = true
 	e.acum += d
-	if cr or e.hx <= 0.0 or e.hp <= 0:
+	if e.hx <= (.16 if cr else 0.0) or e.hp <= 0:
 		fx.num(e.pos3(mundo, 2.0), fmt(e.acum), Classes.EL[el].c.lerp(Color.WHITE, .35), 1.5 if cr else 1.0)
 		e.acum = 0.0
-		e.hx = .12
+		e.hx = .28
 	if not o.get("dot", false):
 		fx.estouro(e.pos3(mundo, 1.1), Classes.EL[el].c, 9 if cr else 4, 5, .11, .4)
 		Som.toca("crit" if cr else "hit", -4 if cr else -9)

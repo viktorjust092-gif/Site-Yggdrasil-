@@ -2,7 +2,7 @@ extends Node
 ## Teste automatico: joga e fotografa. args: roteiro [n]
 var j
 var t := 0.0
-var out := "/tmp/claude-0/s/995664607189/scratchpad/"
+var out := OS.get_environment("BOT_OUT") + "/" if OS.has_environment("BOT_OUT") else "user://"
 var dir := Vector2(1, 0)
 var td := 0.0
 var bot := false
@@ -11,6 +11,7 @@ var preso := 0.0
 var min_hp := 1.0
 var ult := Vector2.ZERO
 var god := false
+var para_pular := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	RenderingServer.render_loop_enabled = false
@@ -29,8 +30,8 @@ func foto(n: String) -> void:
 func _pula() -> void:
 	while true:
 		await esp(.05)
-		if j.menus.modal:
-			j.menus.seguiu.emit(-1)
+		if j.menus.modal and not para_pular:
+			j.menus.seguiu.emit(0)
 func comeca(c: int, nv := 1) -> void:
 	_pula()
 	G.vaga = 5
@@ -216,6 +217,8 @@ func guardiao(a) -> void:
 		if not j.jog.vivo:
 			print("morreu em ", i, " chefe ", int(j.chefe.hp / j.chefe.mx * 100), "%")
 			break
+	if j.chefe:
+		print([j.chefe.p, j.jog.p, j.chefe.est, j.chefe.emp, j.chefe.vel, j.chefe.gelado, j.mundo.duro(j.chefe.p), j.jog.in_atq, G.S.eq.arma.t])
 	print("guardiao ", r, " c", a[0], " tempo ", i, " vivo ", j.jog.vivo, " min ", int(min_hp * 100), " itens ", j.cb.itens.size(), " fase ", j.chefe.fz if j.chefe else -1, " hp ", int(j.chefe.hp / j.chefe.mx * 100) if j.chefe else 0)
 	await esp(8)
 	print("ato ", G.S.ato, " passo ", G.S.passo, " livre ", G.S.livre, " nv ", G.S.nv)
@@ -353,7 +356,21 @@ func fenda(a) -> void:
 	var antes := JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base])
 	G.salva()
 	G.S = {}
+	print(antes)
 	print("save ok ", G.carrega(G.vaga), " igual ", antes == JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base]))
+	print(JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base]))
+func salva(_a) -> void:
+	await comeca(3, 777)
+	j.menus._funde(8, 0)
+	for i in 9:
+		G.S.inv.append(Itens.gera(700, i % 6))
+	G.calc()
+	var antes := JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base])
+	G.salva()
+	G.S = {}
+	print(antes)
+	print("save ok ", G.carrega(G.vaga))
+	print(JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base]))
 func toque(a) -> void:
 	await comeca(int(a[0]), 300)
 	j.menus._funde(int(a[1]), 0)
@@ -368,3 +385,193 @@ func toque(a) -> void:
 	await foto("tq%s" % a[2])
 	await esp(3)
 	await foto("tq%sb" % a[2])
+
+func perf(a) -> void:
+	await comeca(int(a[0]), 300)
+	j.menus._funde(int(a[1]), 0)
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	bot = true
+	god = true
+	await j.carrega_em(Terra.centros[int(a[2])] + Vector2(75, 50), int(a[2]))
+	var ph := 0.0
+	var pr := 0.0
+	var mx := 0.0
+	var n := 0
+	for i in 900:
+		await get_tree().process_frame
+		var x: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000
+		ph += x
+		mx = maxf(mx, x)
+		pr += Performance.get_monitor(Performance.TIME_PROCESS) * 1000
+		n += 1
+	print("r", a[2], " fisica ms medio %.2f max %.2f processo %.2f ini %d ati %d" % [ph / n, mx, pr / n, j.cb.ini.size(), j.cb.ati.size()])
+	for q in 3:
+		G.op.qual = q
+		j.aplica_op()
+		RenderingServer.render_loop_enabled = true
+		for i in 25:
+			await get_tree().process_frame
+		print("qual ", q, " desenhos ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " primitivas ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " tex MB ", int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1e6))
+		RenderingServer.render_loop_enabled = false
+	G.op.qual = 2
+func prims(a) -> void:
+	await comeca(2, 5)
+	await j.carrega_em(Terra.centros[int(a[0])] + Vector2(75, 50), int(a[0]))
+	var l := []
+	for k in j.mundo.mms:
+		var i: MultiMeshInstance3D = j.mundo.mms[k]
+		var m: Mesh = i.multimesh.mesh
+		var v := 0
+		for s in m.get_surface_count():
+			v += m.surface_get_array_index_len(s) / 3
+		l.append([v * i.multimesh.instance_count, k, v, i.multimesh.instance_count])
+	l.sort_custom(func(x, y): return x[0] > y[0])
+	for x in l.slice(0, 14):
+		print(x)
+
+func perfil(a) -> void:
+	await comeca(int(a[0]), 300)
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	bot = true
+	god = true
+	await j.carrega_em(Terra.centros[int(a[1])] + Vector2(75, 50), int(a[1]))
+	await esp(3)
+	for x in [["tudo", null], ["sem hud", j.hud], ["sem fisica cb", 1], ["sem fx", j.fx], ["sem palco", j.palco], ["sem combate _process", j.cb], ["sem jogo", j], ["sem mapa", j.hud.mapa], ["tudo", null]]:
+		if x[1] is int:
+			j.cb.set_physics_process(false)
+		elif x[1]:
+			if x[0] == "sem mapa":
+				x[1].visible = false
+			else:
+				x[1].set_process(false)
+		var s := Time.get_ticks_usec()
+		for i in 240:
+			await get_tree().process_frame
+		s = Time.get_ticks_usec() - s
+		if x[1] is int:
+			j.cb.set_physics_process(true)
+		elif x[1]:
+			x[1].set_process(true)
+		print(x[0], " %.2f ms/quadro, ativos %d" % [s / 240000.0, j.cb.ati.size()])
+
+func dialogo(_a) -> void:
+	await comeca(8, 14)
+	await esp(5)
+	para_pular = true
+	j._perto()
+	j.jog.poe(j.objetivo() + Vector2(1.2, .6))
+	await esp(.3)
+	j._perto()
+	print(j.perto_pi)
+	await foto("d1")
+	j.interage()
+	await esp(2.6)
+	await foto("d2")
+	j.menus.seguiu.emit(-1)
+	j.menus.seguiu.emit(-1)
+	para_pular = false
+	await esp(1)
+	j.menus.abre("viagem")
+	await foto("d3")
+	j.menus.fecha()
+	j.menus.abre("contrato")
+	await foto("d4")
+func leve(a) -> void:
+	G.op.qual = int(a[1])
+	await comeca(4, 60)
+	j.aplica_op()
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	j.hud.toque = true
+	bot = true
+	god = true
+	await j.carrega_em(Terra.centros[int(a[0])] + Vector2(75, 50), int(a[0]))
+	await esp(6)
+	await foto("q%s" % a[1])
+	G.op.qual = 2
+	G.grava_op()
+
+func _tq(i: int, p: Vector2, aperta: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = p
+	e.pressed = aperta
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await esp(.1)
+func dedo(_a) -> void:
+	await comeca(4, 30)
+	para_pular = true
+	await esp(1)
+	var p0: Vector2 = j.jog.p
+	await _tq(0, Vector2(150, 550), true)
+	var d := InputEventScreenDrag.new()
+	d.index = 0
+	d.position = Vector2(230, 550)
+	Input.parse_input_event(d)
+	await esp(1)
+	print("andou ", (j.jog.p - p0).length() > 3, " ", j.jog.p - p0)
+	for n in ["h0", "atq", "esq"]:
+		var b: Array = j.hud.bot.filter(func(x): return x[0] == n)[0]
+		var es: float = j.jog.esp
+		j.cb.proj.clear()
+		await _tq(1, b[1], true)
+		await esp(.4)
+		print(n, " esp ", es, "->", j.jog.esp, " projeteis ", j.cb.proj.size(), " esquiva ", j.jog.cd_esq)
+		await _tq(1, b[1], false)
+	await _tq(0, Vector2(230, 550), false)
+	await esp(.5)
+	print("parou ", j.jog.in_mov)
+	var m: Array = j.hud.bot.filter(func(x): return x[0] == "menu")[0]
+	await _tq(0, m[1], true)
+	await _tq(0, m[1], false)
+	await esp(.3)
+	print("menu ", j.menus.aberto, " ", j.menus.tela)
+	await _tq(0, Vector2(190, 38), true)
+	await _tq(0, Vector2(190, 38), false)
+	await esp(.3)
+	print("aba ", j.menus.tela)
+	await _tq(0, Vector2(1200, 38), true)
+	await _tq(0, Vector2(1200, 38), false)
+	await esp(.3)
+	print("fechou ", not j.menus.aberto)
+
+## bolsoes: a partir de pontos andaveis de cada reino, da para se afastar 60 m?
+func bolsao(_a) -> void:
+	await comeca(2, 5)
+	bot = false
+	j.mundo.raio = 3
+	j.set_process(false)
+	for r in 12:
+		var preso_n := 0
+		var tot := 0
+		for k in 3:
+			var c: Vector2 = Terra.centros[r] + Vector2.from_angle(k * 2.1 + r) * (90 + 330 * k)
+			j.mundo.centro = Vector2i(99999, 0)
+			j.mundo.atualiza(c, true)
+			while j.mundo.ocupado():
+				j.mundo.atualiza(c, true)
+				await get_tree().process_frame
+			for q in 12:
+				var p := c + Vector2.from_angle(q * 2.4) * q * 2.2
+				if j.mundo.duro(p):
+					continue
+				tot += 1
+				var vis := {Vector2i(p): true}
+				var fila := [Vector2i(p)]
+				var ok := false
+				while fila.size() > 0:
+					var v: Vector2i = fila.pop_back()
+					if Vector2(v).distance_to(p) > 60:
+						ok = true
+						break
+					for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+						if not vis.has(v + d) and not j.mundo.duro(Vector2(v + d)):
+							vis[v + d] = true
+							fila.append(v + d)
+				if not ok:
+					preso_n += 1
+					print("  preso em ", p, " area ", vis.size())
+		print("reino ", r, " presos ", preso_n, "/", tot)

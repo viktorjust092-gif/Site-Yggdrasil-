@@ -28,11 +28,12 @@ func lista_modelos() -> Array:
 	return o
 func atualiza(p: Vector2, forca := false) -> void:
 	agua.position.x = snappedf(p.x, 8.0); agua.position.z = snappedf(p.y, 8.0); var c := Vector2i(int(floor(p.x / T)), int(floor(p.y / T)))
-	if c != centro:
+	# folga de 5 m na borda do bloco: evita recarregar quando o jogador vai e volta
+	if c != centro and not Rect2(centro.x * T - 5, centro.y * T - 5, T + 10, T + 10).has_point(p) or forca and c != centro:
 		centro = c; var ped := []
 		for z in range(-raio, raio + 1): for x in range(-raio, raio + 1): var k := c + Vector2i(x, z); if not blocos.has(k) and not fila.has(k): ped.append([maxi(absi(x), absi(z)), k])
-		ped.sort_custom(func(a, b): return a[0] < b[0]); for e in ped: fila[e[1]] = true; WorkerThreadPool.add_task(_gera.bind(e[1], q_grama))
-		for k in blocos.keys(): if maxi(absi(k.x - c.x), absi(k.y - c.y)) > raio + 1: _remove(k)
+		ped.sort_custom(func(a, b): return a[0] < b[0]); for e in ped: fila[e[1]] = WorkerThreadPool.add_task(_gera.bind(e[1], q_grama))
+		for k in blocos.keys(): if maxi(absi(k.x - c.x), absi(k.y - c.y)) > raio + int(raio > 1): _remove(k)
 	while true:
 		trava.lock(); var b = prontos.pop_front() if prontos.size() > 0 else null; trava.unlock()
 		if b == null: break
@@ -40,6 +41,8 @@ func atualiza(p: Vector2, forca := false) -> void:
 		if maxi(absi(b.k.x - centro.x), absi(b.k.y - centro.y)) <= raio + 1: _poe(b)
 		if not forca: break
 	if sujos.size() > 0: _junta(999 if forca else 5)
+func _exit_tree() -> void:
+	for id in fila.values(): WorkerThreadPool.wait_for_task_completion(id)
 func ocupado() -> bool: return fila.size() > 0 or sujos.size() > 0
 func limpa() -> void:
 	for k in blocos.keys(): _remove(k)

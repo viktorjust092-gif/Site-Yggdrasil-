@@ -152,7 +152,7 @@ func _layout() -> void:
 		for i in 6:
 			bot.append(["h%d" % i, a + Vector2(L[i][0], L[i][1]), 39.0 if i < 3 else 36.0])
 		bot.append(["esq", a + Vector2(62, -120), 35.0])
-		bot.append(["po", a + Vector2(-312, 52), 31.0])
+		bot.append(["po", Vector2(304, H - 56), 32.0])
 		if G.S.c2 >= 0:
 			bot.append(["fus", a + Vector2(-78, -218), 40.0])
 		if j.perto_pi.size() > 0:
@@ -526,7 +526,7 @@ func _mapa() -> void:
 	if G.st.is_empty() or j.ocup:
 		return
 	var c := Vector2(W - 92, 92)
-	var es := 1.45
+	var es := 1.45 if j.mundo.raio > 1 else 2.0
 	var p: Vector2 = j.jog.p
 	mapa.draw_circle(c, 76, Color(.03,.028,.04,.92))
 	mapa.draw_set_transform(c, PI * .25, Vector2(es, es))
@@ -542,7 +542,7 @@ func _mapa() -> void:
 			mapa.draw_circle(x.d - p, 1.8, Itens.RAR[x.it.r][1])
 	if j.alvo_m != null:
 		var d: Vector2 = j.alvo_m - p
-		mapa.draw_circle(d.limit_length(47), 3.2, OURO)
+		mapa.draw_circle(d.limit_length(68 / es), 3.2, OURO)
 	mapa.draw_set_transform(c, 0, Vector2.ONE)
 	var a: float = j.jog.ang
 	var v := Vector2(sin(a) - cos(a), sin(a) + cos(a)).normalized()

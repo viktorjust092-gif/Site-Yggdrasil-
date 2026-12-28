@@ -286,7 +286,7 @@ func ataca() -> void:
 		el = "fisico"
 	golpe(w.an if combo % 4 or w.an != 1 else 6)
 	Som.toca(w.snd, -8, randf_range(.92, 1.1))
-	esp = minf(G.st.espmax, esp + 2.5)
+	esp = minf(G.st.espmax, esp + 4.0)
 	calma = 0
 	var o := {k = w.get("k", 1.0)}
 	var c: Color = Classes.EL[el].c

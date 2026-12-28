@@ -245,8 +245,8 @@ func _base(fundo := .62) -> void:
 		var s = raiz.find_child("Rol", true, false)
 		if s:
 			rolagem = s.scroll_vertical
+		raiz.visible = false
 		raiz.queue_free()
-		remove_child(raiz)
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	raiz = Control.new()
 	raiz.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -1119,8 +1119,8 @@ func _modal(ini: bool) -> void:
 	pausa = true
 	if not ini:
 		if raiz:
+			raiz.visible = false
 			raiz.queue_free()
-			remove_child(raiz)
 			raiz = null
 		mouse_filter = MOUSE_FILTER_IGNORE
 func _toque(e: InputEvent) -> void:

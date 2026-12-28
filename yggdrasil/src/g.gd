@@ -47,7 +47,7 @@ func apaga(v: int) -> void: if FileAccess.file_exists(arq(v)): DirAccess.remove_
 static func xp_monstro(l: float) -> float: return 10.0 * pow(1.0 + l * .1, 1.5)
 static func xp_nivel(l: float) -> float: return xp_monstro(l) * (6.0 + pow(l - 1.0, .55))
 static func vida_monstro(l: float) -> float: return 36.0 * Itens.curva(l) * (1.0 + .0035 * l) * (1.0 + .0017 * l) * (1.0 + .0040 * l) * pow(1.0 + .24 * log(1.0 + l / 40.0), 1.2) * (1.0 + .35 * log(1.0 + l / 60.0))
-static func dano_monstro(l: float) -> float: return 13.0 * pow(1.0 + .1 * l, 1.25) * (1.0 + .0042 * l) * (1.0 + .2 * log(1.0 + l / 40.0))
+static func dano_monstro(l: float) -> float: return 26.0 * pow(1.0 + .1 * l, 1.25) * (1.0 + .0042 * l) * (1.0 + .2 * log(1.0 + l / 40.0))
 func ganha_xp(x: float) -> void:
 	if S.nv >= NMAX: return
 	S.xp += x * (1.0 + st.get("xp", 0.0)); var sub := 0
@@ -80,7 +80,7 @@ func calc() -> void:
 	if tw in Classes.C[S.c1].armas or (S.c2 >= 0 and tw in Classes.C[S.c2].armas): b.dano += .2
 	b.crit += .05 + Itens.ARMAS[tw].get("crit", 0.0) + S.at.des * .0001; b.esq += S.at.des * .0001; b.critd += .5
 	for k in TETO: b[k] = TETO[k] * (1.0 - exp(-b[k] / TETO[k])) if b[k] > 0 else b[k]
-	var L: float = S.nv; b.hpmax = 110.0 * pow(1.0 + .1 * L, 1.25) * maxf(.2, 1.0 + b.vida) * (1.0 + S.at.vit * .0025); b.espmax = (100.0 + 20.0 * b.esp) * (1.0 + S.at.esp * .0004); b.arm = ar * maxf(.1, 1.0 + b.armad) * (1.0 + S.at.for * .001); b.reg = b.hpmax * .008 * maxf(.1, 1.0 + b.regen); b.ereg = 9.0 * (1.0 + b.espreg * .35)
+	var L: float = S.nv; b.hpmax = 110.0 * pow(1.0 + .1 * L, 1.25) * maxf(.2, 1.0 + b.vida) * (1.0 + S.at.vit * .0025); b.espmax = (100.0 + 20.0 * b.esp) * (1.0 + S.at.esp * .0004); b.arm = ar * maxf(.1, 1.0 + b.armad) * (1.0 + S.at.for * .001); b.reg = b.hpmax * .008 * maxf(.1, 1.0 + b.regen); b.ereg = 13.0 * (1.0 + b.espreg * .35)
 	b.base = da * (1.0 + S.at.for * .001 + S.at.des * .0015 + S.at.esp * .001) * maxf(.2, 1.0 + b.dano); b.elm = 1.0 + S.at.esp * .0015; b.tw = tw; b.pw = pw; st = b; mudou.emit()
 func mult_el(el: String) -> float: return (1.0 + st.get("d_" + el, 0.0)) * (st.elm if el != "fisico" else 1.0 + S.at.for * .0015)
 func dps() -> float: var w: Dictionary = Itens.ARMAS[st.tw]; return st.base * w.v * (1.0 + st.vatq) * (1.0 + st.crit * st.critd) * w.get("n_", 1)
