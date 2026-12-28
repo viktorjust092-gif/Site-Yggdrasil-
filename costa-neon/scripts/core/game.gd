@@ -17,7 +17,7 @@ const PRESETS := {
 
 var ultra := true
 var opt := {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true, blur = true, detail = true, blur_k = 1.0,
-	dynamic_res = true, touch = false, show_fps = false, sens = 1.0, volume = 0.8, music = 0.6, vibrate = true, invert_y = false, day_minutes = 24.0}
+	dynamic_res = true, touch = false, show_fps = false, sens = 1.0, volume = 0.8, music = 0.6, vibrate = true, invert_y = false, day_minutes = 24.0, steer_mode = 0, steer_k = 1.0, assist = true}
 var state := S.MENU
 var money := 250
 var missions_done := {}

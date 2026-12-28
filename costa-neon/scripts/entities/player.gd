@@ -28,6 +28,11 @@ var last_look := 0.0
 var _coyote := 0.0
 var _vy := 0.0
 var _kick := 0.0
+var _steer := 0.0
+var cam_mode := 0             ## 0 perto, 1 longe, 2 capô
+var _cam_off := Vector2.ZERO
+var _drift_t := 0.0
+var _drift_a := 0.0
 var _shake := 0.0
 var _step := 0.0
 var _hurt_t := 0.0
@@ -140,6 +145,9 @@ func _process(dt: float) -> void:
 	for i in 8:
 		if Input.is_action_just_pressed("weapon_%d" % (i + 1)): weapons.select_slot(i)
 	if Input.is_action_just_pressed("arsenal") and not dead: G.places.arsenal()
+	if Input.is_action_just_pressed("camera") and vehicle:
+		cam_mode = (cam_mode + 1) % (3 if not vehicle.is_air else 2)
+		G.hint.emit(["Câmera próxima", "Câmera distante", "Câmera no capô"][cam_mode])
 	if not dead and not locked:
 		if Input.is_action_just_pressed("reload"): weapons.start_reload()
 		_prompt_t -= dt
@@ -258,7 +266,15 @@ func _drive(dt: float, ctl: bool) -> void:
 		_fly(v, iv, ctl)
 		return
 	v.throttle = clampf(-iv.y * 1.3, -1.0, 1.0)
-	v.steer = -iv.x
+	# volante com resposta progressiva: fino no centro, cheio na ponta; mais calmo em alta velocidade
+	var sx := -iv.x
+	if G.touch_ui and G.touch_ui.visible and ctl: sx = -G.touch_ui.steer_axis(iv.x)
+	sx = signf(sx) * pow(absf(sx), 1.45) * clampf(G.opt.steer_k, 0.5, 1.6)
+	var fast := clampf(absf(v.fwd_speed) / 50.0, 0.0, 1.0)
+	var ks := lerpf(9.0, 3.6, fast) * (1.8 if absf(sx) < absf(_steer) or sx * _steer < 0.0 else 1.0)
+	_steer = move_toward(_steer, clampf(sx, -1.0, 1.0), dt * ks)
+	v.steer = _steer
+	v.assist = [0.35, 1.0][int(G.opt.assist)]
 	v.hand = ctl and Input.is_action_pressed("handbrake")
 	v.brake = 1.0 if (v.throttle < -0.1 and v.fwd_speed > 1.0) or v.hand else 0.0
 	if ctl and Input.is_action_just_pressed("headlights"): v.lights = not v.lights
@@ -269,16 +285,17 @@ func _drive(dt: float, ctl: bool) -> void:
 			G.pop.alarm(v.global_position, 9.0, false)
 	if ctl and Input.is_action_just_pressed("radio"): G.hint.emit(Sfx.next_station())
 	vis.grips = v.grips()
-	vis.pose(dt, v.seat_pose(), 0.0, 0.0, v.steer)
+	vis.pose(dt, v.seat_pose(), 0.0, 0.0, clampf(v.st / 0.35, -1.0, 1.0))
+	if not v.is_boat: _style(v, dt)
 	# derrapagem: marcas e fumaça
 	if not v.is_boat:
-		var sk := v.slip > 3.2 and v.grounded >= 2
-		Sfx.loop("skid", clampf((v.slip - 2.6) * 0.16, 0.0, 0.7) if v.grounded >= 2 else 0.0, 0.9 + v.slip * 0.02)
+		var sk := v.slip > 2.6 and v.grounded >= 2
+		Sfx.loop("skid", clampf((v.slip - 2.0) * 0.16, 0.0, 0.7) if v.grounded >= 2 and v.surf == 0 else 0.0, 0.9 + v.slip * 0.02)
 		for i in 2:
 			var p := v.global_transform * Vector3((-1 if i == 0 else 1) * (v.spec.w * 0.5 - 0.13), 0.0, v.spec.zr)
 			if sk:
-				if _skid[i] != Vector3.ZERO: G.fx.skid(_skid[i], p)
-				if randf() < 0.35: G.fx.dust(p, 1.2, Color(0.8, 0.8, 0.82, 0.30))
+				if _skid[i] != Vector3.ZERO and v.surf == 0: G.fx.skid(_skid[i], p)
+				if randf() < 0.35: G.fx.dust(p, 1.2, Color(0.8, 0.8, 0.82, 0.30) if v.surf == 0 else Color(0.62, 0.50, 0.36, 0.34))
 				_skid[i] = p
 			else: _skid[i] = Vector3.ZERO
 		# salto cinematográfico
@@ -293,6 +310,30 @@ func _drive(dt: float, ctl: bool) -> void:
 				G.say("SALTO INSANO!", "%.0f m  •  %.1f s no ar  •  +$%d" % [dist, _air_y, int(dist * 4.0)])
 				if G.secret_sys: G.secret_sys.on_jump(_jump_from, dist)
 			_air_y = 0.0
+
+## manobras com estilo rendem trocado: derrapagem longa e empinada
+func _style(v: Vehicle, dt: float) -> void:
+	var on := false
+	var a := 0.0
+	if v.is_moto:
+		on = v.wheelie > 0.3 and v.fwd_speed > 6.0
+		a = rad_to_deg(v.wheelie)
+	else:
+		on = absf(v.beta) > 0.26 and v.linear_velocity.length() > 8.0 and v.grounded >= 3
+		a = rad_to_deg(absf(v.beta))
+	if on:
+		_drift_t += dt
+		_drift_a = maxf(_drift_a, a)
+	elif _drift_t > 0.0:
+		_drift_t -= dt * 3.0 if _drift_t < 1.6 else 0.0
+		if _drift_t >= 1.6:
+			var m := int(_drift_t * (18.0 + _drift_a * 0.5))
+			G.add_money(m)
+			G.hint.emit("%s  %.1f s  •  %d°  •  +$%d" % ["EMPINADA" if v.is_moto else "DERRAPAGEM", _drift_t, int(_drift_a), m])
+			_drift_t = 0.0
+		if _drift_t <= 0.0:
+			_drift_t = 0.0
+			_drift_a = 0.0
 
 ## helicóptero e avião: frente/trás acelera, lados viram, espaço sobe, agachar desce
 func _fly(v: Vehicle, iv: Vector2, ctl: bool) -> void:
@@ -339,6 +380,9 @@ func enter_vehicle(v: Vehicle) -> void:
 	velocity = Vector3.ZERO
 	yaw = v.global_rotation.y
 	last_look = -10.0
+	_steer = 0.0
+	_cam_off = Vector2.ZERO
+	_drift_t = 0.0
 	Sfx.play("crash", v.global_position, -14.0, 1.9)
 	if G.missions: G.missions.on_enter(v)
 	G.hud.car_name()
@@ -450,20 +494,54 @@ func _camera(dt: float) -> void:
 	var ln: float
 	var fov := 68.0
 	var side := 0.0
+	var roll := 0.0
 	if vehicle:
-		var s := vehicle.linear_velocity.length()
-		tp = vehicle.global_position + Vector3.UP * maxf(1.7 if not vehicle.is_boat else 2.3, vehicle.spec.roof * 0.98)
-		ln = 5.6 + s * 0.035 + (2.6 if vehicle.is_boat else (4.0 if vehicle.is_air else 0.0)) + maxf(vehicle.spec.l - 4.8, 0.0) * 0.85
-		fov = lerpf(66.0, 84.0, clampf(s / 48.0, 0.0, 1.0))
+		var v := vehicle
+		var s := v.linear_velocity.length()
+		var hood := cam_mode == 2 and not v.is_air and not aiming
+		var far := 1.45 if cam_mode == 1 else 1.0
+		var vf := -v.global_basis.z
+		if hood:
+			var hz: float = v.spec.get("c0", -v.spec.l * 0.2) if not v.spec.has("big") else -v.spec.l * 0.5
+			tp = v.vis.global_transform * (Vector3(0, v.spec.get("belt", 1.0) + 0.34, hz - 0.25) if not v.is_moto else Vector3(0, 1.32, -0.35))
+			ln = 0.0
+			fov = lerpf(72.0, 88.0, clampf(s / 55.0, 0.0, 1.0))
+		else:
+			tp = v.global_position + Vector3.UP * maxf(1.7 if not v.is_boat else 2.3, v.spec.roof * 0.98) * lerpf(1.0, far, 0.5)
+			ln = (5.4 + s * 0.028 + (2.6 if v.is_boat else (4.0 if v.is_air else 0.0)) + maxf(v.spec.l - 4.8, 0.0) * 0.85) * far
+			fov = lerpf(66.0, 86.0, pow(clampf(s / 55.0, 0.0, 1.0), 1.15))
+			# a câmera fica para trás na arrancada e chega perto na freada
+			_cam_off = _cam_off.lerp(Vector2(clampf(v.acc_l.y * 0.055, -0.55, 0.75), clampf(v.angular_velocity.y * s * 0.016, -0.55, 0.55)), minf(dt * 3.2, 1.0))
+			if not v.is_air: ln += _cam_off.x
 		if aiming:
 			ln = 4.2
 			fov = 55.0
-		elif G.time - last_look > 1.4 and s > 2.0:
-			var back := vehicle.fwd_speed < -2.0
-			var ty := vehicle.global_rotation.y + (PI if back else 0.0)
-			yaw = lerp_angle(yaw, ty, minf(dt * 2.6, 1.0))
-			pitch = lerpf(pitch, -0.13, minf(dt * 2.0, 1.0))
-		rig.global_position = tp
+		elif G.time - last_look > (1.4 if not hood else 0.5) and (s > 2.0 or hood):
+			var back := v.fwd_speed < -2.0 and not hood
+			var ty := atan2(-vf.x, -vf.z) + (PI if back else 0.0)
+			var k := lerpf(2.4, 5.2, clampf(s / 38.0, 0.0, 1.0))
+			if not v.is_air and not hood and not back:
+				# olha para onde o carro vai: mistura nariz, trajetória da derrapagem e a curva que vem
+				if s > 5.0: ty -= clampf(v.beta, -0.9, 0.9) * 0.55
+				ty += clampf(v.angular_velocity.y * 0.20, -0.24, 0.24)
+			if hood: k = 16.0
+			yaw = lerp_angle(yaw, ty, minf(dt * k, 1.0))
+			var sl := asin(clampf(vf.y, -0.7, 0.7)) * (1.0 if not back else -1.0) if not v.is_air else 0.0
+			pitch = lerpf(pitch, (-0.13 if not hood else -0.03) * (1.0 if cam_mode != 1 else 1.4) + sl * (0.75 if not hood else 1.0), minf(dt * (2.4 if not hood else 14.0), 1.0))
+		if hood:
+			rig.global_position = tp
+			roll = v.vis.global_rotation.z * 0.6
+		else: # vertical macia: a câmera ignora lombadas
+			var y := lerpf(rig.global_position.y, tp.y, minf(dt * (11.0 + absf(v.linear_velocity.y) * 1.2), 1.0))
+			if absf(y - tp.y) > 4.0 or v.is_air: y = tp.y
+			rig.global_position = Vector3(tp.x, y, tp.z)
+		if s > 30.0 and not v.is_air and v.grounded > 0: # vibração de alta velocidade
+			var am := (s - 30.0) * 0.00042
+			cam.h_offset = sin(G.time * 47.0) * am + sin(G.time * 31.3) * am * 0.7
+			cam.v_offset = cos(G.time * 53.0) * am
+		elif _shake <= 0.0:
+			cam.h_offset = 0.0
+			cam.v_offset = 0.0
 	else:
 		tp = global_position + Vector3.UP * (1.05 if crouching else (1.45 if not swimming else 1.75))
 		if dead: tp = global_position + Vector3.UP * 0.8
@@ -477,9 +555,9 @@ func _camera(dt: float) -> void:
 	pitch = clampf(pitch + deg_to_rad(_kick) * dt * 5.0, -1.25, 0.85)
 	arm.position.x = 0.0
 	rig.rotation = Vector3(0, yaw, 0)
-	arm.rotation = Vector3(pitch, 0, 0)
+	arm.rotation = Vector3(pitch, 0, roll)
 	arm.position = Vector3(lerpf(arm.position.x, side, 1.0), 0, 0)
-	arm.spring_length = lerpf(arm.spring_length, ln, minf(dt * 9.0, 1.0))
+	arm.spring_length = lerpf(arm.spring_length, ln, minf(dt * 9.0, 1.0)) if ln > 0.0 else 0.0
 	cam.fov = lerpf(cam.fov, fov, minf(dt * 8.0, 1.0))
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - dt * 1.7)
@@ -499,12 +577,12 @@ func _ambience() -> void:
 		Sfx.loop("engine", 0.0 if heli else vehicle.spool * 0.6, 1.3 + vehicle.spool * 0.5 + sp * 0.008)
 		Sfx.loop("music", 0.42 if Sfx.station < 2 else 0.0)
 	elif vehicle and not vehicle.dead:
-		var s: float = absf(vehicle.fwd_speed)
-		var gear := [0.0, 9.0, 18.0, 29.0, 42.0, 80.0]
-		var rpm := 0.0
-		for i in 5:
-			if s >= gear[i] and s < gear[i + 1]: rpm = inverse_lerp(gear[i] * 0.55, gear[i + 1], s)
 		var th: float = absf(vehicle.throttle)
-		Sfx.loop("engine", 0.34 + th * 0.30, (0.62 if vehicle.spec.fam in ["coupe", "truck", "bus"] else 0.78) + rpm * 1.15 + th * 0.12)
+		var cut := 0.45 if vehicle.shift_t > 0.0 and vehicle.gears > 1 else 1.0
+		if vehicle.is_boat: Sfx.loop("engine", 0.34 + th * 0.30, 0.7 + sp / vehicle.spec.top * 0.7 + th * 0.2)
+		else:
+			var base := 0.62 if vehicle.spec.fam in ["coupe", "truck", "bus"] else (0.95 if vehicle.is_moto else 0.78)
+			if vehicle.gears == 1: Sfx.loop("engine", (0.10 + th * 0.16 + vehicle.rpm * 0.1), 1.6 + vehicle.rpm * 2.0) # elétrico: zunido
+			else: Sfx.loop("engine", (0.30 + th * 0.32) * cut, base * (0.72 + vehicle.rpm * 1.15) + th * 0.08)
 		Sfx.loop("music", 0.42 if Sfx.station < 2 else 0.0)
 	Sfx.loop("siren", 0.8 if vehicle and vehicle.siren else (0.9 if G.police.siren_pos != Vector3.INF else 0.0), 1.0, vehicle.global_position if vehicle and vehicle.siren else (G.police.siren_pos if G.police.siren_pos != Vector3.INF else p))

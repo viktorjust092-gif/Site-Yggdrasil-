@@ -11,7 +11,9 @@ uniform bool detailed = true;
 instance uniform vec4 paint : source_color = vec4(0.8, 0.1, 0.2, 1.0);
 instance uniform vec4 paint2 : source_color = vec4(0.9, 0.9, 0.9, 1.0);
 instance uniform vec4 state = vec4(0.0); // giro, esterço, farol, freio
-instance uniform vec4 fx = vec4(0.0); // sirene, dano, suspensão, ocupado
+instance uniform vec4 fx = vec4(0.0); // sirene, dano, -, ocupado
+instance uniform vec4 whl = vec4(0.0); // curso da suspensão: dianteira dir/esq, traseira dir/esq
+instance uniform vec4 tilt = vec4(0.0); // arfagem, altura do eixo, rolagem (a roda desfaz)
 varying flat int reg;
 varying vec3 wp;
 varying vec3 wn;
@@ -45,6 +47,8 @@ void vertex() {
 		} else {
 			VERTEX = c + p;
 		}
+		VERTEX.y += UV.x < 0.0 ? (c.x > 0.0 ? whl.x : whl.y) : (c.x > 0.0 ? whl.z : whl.w);
+		VERTEX -= cross(vec3(tilt.x, 0.0, tilt.z), VERTEX - vec3(0.0, tilt.y, 0.0));
 	} else if (reg == 12) { // rotor principal
 		float s = sin(state.x);
 		float k = cos(state.x);
@@ -63,7 +67,6 @@ void vertex() {
 		VERTEX = vec3(VERTEX.x * k + (VERTEX.z - zp) * s, VERTEX.y, zp - VERTEX.x * s + (VERTEX.z - zp) * k);
 		NORMAL = vec3(NORMAL.x * k + NORMAL.z * s, NORMAL.y, -NORMAL.x * s + NORMAL.z * k);
 	} else {
-		VERTEX.y += fx.z;
 		// amassado: ondas largas para a malha densa não virar ruído
 		vec3 a = VERTEX * 3.1;
 		VERTEX += vec3(sin(a.z * 2.3 + a.y) * cos(a.y * 1.7), sin(a.x * 2.9 + a.z * 1.9) * 0.7, cos(a.x * 2.1 - a.z)) * 0.075 * fx.y;

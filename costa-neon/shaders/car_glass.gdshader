@@ -7,10 +7,12 @@ instance uniform vec4 paint : source_color = vec4(0.8, 0.1, 0.2, 1.0);
 instance uniform vec4 paint2 : source_color = vec4(0.9, 0.9, 0.9, 1.0);
 instance uniform vec4 state = vec4(0.0);
 instance uniform vec4 fx = vec4(0.0);
+instance uniform vec4 whl = vec4(0.0);
+instance uniform vec4 tilt = vec4(0.0);
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
-	VERTEX.y += fx.z + 0.0 * (paint.r + paint2.r + state.x);
+	VERTEX.y += 0.0 * (paint.r + paint2.r + state.x + fx.x + whl.x + tilt.x);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

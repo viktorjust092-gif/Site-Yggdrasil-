@@ -29,7 +29,14 @@ const CAR := {
 	gas = ["", "ACELERA", Vector2(-85, -150), 62.0, false, false], brake = ["", "FREIO", Vector2(-220, -90), 50.0, false, false],
 	hand = ["handbrake", "DERRAPA", Vector2(-215, -210), 42.0, false, false], use = ["interact", "SAIR", Vector2(-80, -290), 40.0, false, false],
 	fire = ["fire", "TIRO", Vector2(-190, -310), 38.0, false, true], horn = ["horn", "BUZINA", Vector2(-330, -70), 34.0, false, false],
-	radio = ["radio", "RÁDIO", Vector2(-330, -160), 32.0, false, false], lights = ["headlights", "FAROL", Vector2(-320, -245), 32.0, false, false]}
+	radio = ["radio", "RÁDIO", Vector2(-330, -160), 32.0, false, false], lights = ["headlights", "FAROL", Vector2(-320, -245), 32.0, false, false],
+	cam = ["camera", "CÂMERA", Vector2(-290, -325), 32.0, false, false]}
+const WHEEL_R := 122.0
+var _steer := 0.0             ## setas, volante ou inclinação (-1..1, + = direita)
+var _arrow := {}              ## toque -> -1 / 1
+var _wheel_id := -1
+var _wheel_a := 0.0
+var _wheel_p := 0.0
 
 func _ready() -> void:
 	layer = 6
@@ -51,12 +58,27 @@ func refresh() -> void:
 
 func drive_axis() -> float: return _gas
 
+func _mode() -> int: return int(G.opt.steer_mode) if _car and not _air else 0
+
+## direção no carro conforme a opção escolhida: joystick, setas, volante ou inclinar o aparelho
+func steer_axis(x: float) -> float: return x if _mode() == 0 else _steer
+
+func _wheel_c() -> Vector2: return Vector2(210, paint.size.y - 176)
+
+func _arrow_at(p: Vector2) -> int:
+	for k in 2: if p.distance_to(Vector2(118 + k * 176, paint.size.y - 128)) < 96.0: return k * 2 - 1
+	return 0
+
 func _btns() -> Dictionary: return (AIR if _air else CAR) if _car else FOOT
 
 func release_all() -> void:
 	for id: int in held.keys(): _up(id)
 	for k: String in latched: if latched[k] and FOOT.has(k): Input.action_release(FOOT[k][0])
 	latched.clear()
+	_arrow.clear()
+	_wheel_id = -1
+	_wheel_a = 0.0
+	_steer = 0.0
 	stick_id = -1
 	look_id = -1
 	_move(Vector2.ZERO)
@@ -111,7 +133,13 @@ func _input(e: InputEvent) -> void:
 			if p.y < 76.0 and p.x < 240.0: return # botões de pausa e modo
 			var k := _at(p)
 			if k != "": _down(e.index, k)
-			elif p.x < paint.size.x * 0.42 and stick_id < 0:
+			elif _mode() == 1 and _arrow_at(p) != 0:
+				_arrow[e.index] = _arrow_at(p)
+				G.vibrate(8)
+			elif _mode() == 2 and p.distance_to(_wheel_c()) < WHEEL_R * 1.35 and _wheel_id < 0:
+				_wheel_id = e.index
+				_wheel_p = (p - _wheel_c()).angle()
+			elif _mode() == 0 and p.x < paint.size.x * 0.42 and stick_id < 0:
 				stick_id = e.index
 				stick_o = p
 				_move(Vector2.ZERO)
@@ -121,15 +149,38 @@ func _input(e: InputEvent) -> void:
 				stick_id = -1
 				_move(Vector2.ZERO)
 			if e.index == look_id: look_id = -1
+			if e.index == _wheel_id: _wheel_id = -1
+			_arrow.erase(e.index)
 			_up(e.index)
 	elif e is InputEventScreenDrag:
-		if e.index == stick_id:
+		if _arrow.has(e.index):
+			var k := _arrow_at(e.position)
+			if k != 0: _arrow[e.index] = k
+		elif e.index == _wheel_id:
+			var a := ((e.position as Vector2) - _wheel_c()).angle()
+			_wheel_a = clampf(_wheel_a + wrapf(a - _wheel_p, -PI, PI), -2.2, 2.2)
+			_wheel_p = a
+		elif e.index == stick_id:
 			var d: Vector2 = (e.position - stick_o) / RAD
 			_move(d.limit_length(1.0))
 			if d.length() > 1.6: stick_o += (d - d.limit_length(1.6)) * RAD
 		elif e.index == look_id or (held.has(e.index) and _btns().has(held[e.index]) and _btns()[held[e.index]][5]): G.player.look(e.relative * 1.35)
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	match _mode():
+		1:
+			var t := 0.0
+			for k: int in _arrow.values(): t += k
+			_steer = clampf(t, -1.0, 1.0)
+		2:
+			if _wheel_id < 0: _wheel_a = move_toward(_wheel_a, 0.0, dt * 8.0)
+			_steer = clampf(_wheel_a / 1.75, -1.0, 1.0)
+		3:
+			var g := Input.get_gravity()
+			if g.length() < 1.0: g = Input.get_accelerometer()
+			var x := clampf(g.x / 9.8 * 1.75, -1.0, 1.0)
+			x = signf(x) * maxf(absf(x) - 0.05, 0.0) / 0.95
+			_steer = lerpf(_steer, x, minf(dt * 14.0, 1.0))
 	var c: bool = G.player.vehicle != null
 	if c != _car:
 		release_all()
@@ -140,10 +191,21 @@ func _process(_dt: float) -> void:
 
 func _paint() -> void:
 	var s := paint.size
-	var o := stick_o if stick_id >= 0 else Vector2(330, s.y - 150)
-	paint.draw_circle(o, RAD, Color(0.1, 0.02, 0.16, 0.28))
-	paint.draw_arc(o, RAD, 0, TAU, 40, Color(1, 1, 1, 0.35), 2.0, true)
-	paint.draw_circle(o + stick * RAD, 34.0, Color(1.0, 0.45, 0.75, 0.55))
+	match _mode():
+		0:
+			var o := stick_o if stick_id >= 0 else Vector2(330, s.y - 150)
+			paint.draw_circle(o, RAD, Color(0.1, 0.02, 0.16, 0.28))
+			paint.draw_arc(o, RAD, 0, TAU, 40, Color(1, 1, 1, 0.35), 2.0, true)
+			paint.draw_circle(o + stick * RAD, 34.0, Color(1.0, 0.45, 0.75, 0.55))
+		1:
+			for k in 2:
+				var c := Vector2(118 + k * 176, s.y - 128)
+				var d := k * 2.0 - 1.0
+				paint.draw_circle(c, 74.0, Color(1.0, 0.24, 0.56, 0.62) if _arrow.values().has(k * 2 - 1) else Color(0.1, 0.02, 0.16, 0.40))
+				paint.draw_arc(c, 74.0, 0, TAU, 40, Color(1, 1, 1, 0.45), 2.0, true)
+				paint.draw_colored_polygon(PackedVector2Array([c + Vector2(d * 34, 0), c + Vector2(-d * 20, -32), c + Vector2(-d * 20, 32)]), Color(1, 1, 1, 0.85))
+		2: _paint_wheel(_wheel_c(), _wheel_a, WHEEL_R)
+		3: _paint_wheel(Vector2(150, s.y - 120), _steer * 1.4, 62.0)
 	var on := held.values()
 	for k: String in _btns():
 		var b: Array = _btns()[k]
@@ -153,3 +215,13 @@ func _paint() -> void:
 		paint.draw_arc(p, b[3], 0, TAU, 32, Color(1, 1, 1, 0.45), 2.0, true)
 		var fs := 15 if b[3] > 40.0 else 12
 		paint.draw_string(UI.fb, p + Vector2(-60, fs * 0.36), b[1], HORIZONTAL_ALIGNMENT_CENTER, 120, fs, UI.WHITE)
+
+func _paint_wheel(c: Vector2, a: float, r: float) -> void:
+	paint.draw_circle(c, r * 1.1, Color(0.1, 0.02, 0.16, 0.26))
+	paint.draw_arc(c, r, 0, TAU, 56, Color(0.08, 0.08, 0.10, 0.85), r * 0.17, true)
+	paint.draw_arc(c, r * 1.07, 0, TAU, 56, Color(1, 1, 1, 0.35), 2.0, true)
+	for q: float in [0.12, PI - 0.12, PI * 0.5]:
+		paint.draw_line(c, c + Vector2.from_angle(a + q) * r * 0.94, Color(0.16, 0.16, 0.19, 0.9), r * 0.16, true)
+	paint.draw_circle(c, r * 0.27, Color(0.12, 0.12, 0.15, 0.95))
+	var t := a - PI * 0.5
+	paint.draw_arc(c, r, t - 0.10, t + 0.10, 8, Color(1.0, 0.24, 0.56, 0.95), r * 0.17, true)

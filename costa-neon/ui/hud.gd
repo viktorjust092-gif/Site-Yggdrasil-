@@ -165,6 +165,11 @@ func _paint() -> void:
 		var k := clampf(v.speed_kmh() / top, 0.0, 1.0)
 		paint.draw_arc(c, 66, PI * 0.75, PI * 2.25, 40, Color(0.06, 0.01, 0.1, 0.65), 13.0, true)
 		if k > 0.01: paint.draw_arc(c, 66, PI * 0.75, PI * 0.75 + PI * 1.5 * k, 40, UI.CYAN.lerp(UI.PINK, k), 8.0, true)
+		if not v.is_boat and not v.is_air: # conta-giros e marcha
+			var q := clampf(v.rpm, 0.0, 1.0)
+			paint.draw_arc(c, 80, PI * 0.75, PI * 2.25, 40, Color(0.06, 0.01, 0.1, 0.55), 6.0, true)
+			paint.draw_arc(c, 80, PI * 0.75, PI * 0.75 + PI * 1.5 * maxf(q, 0.01), 40, Color(1, 1, 1, 0.75) if q < 0.86 else Color("ff4545"), 4.0, true)
+			UI.text(paint, c + Vector2(-60, -30), "R" if v.fwd_speed < -0.8 else ("E" if v.gears == 1 else ("N" if v.speed_kmh() < 1.0 and v.throttle == 0.0 else str(v.gear))), 20, UI.GOLD, C, 120)
 		UI.text(paint, c + Vector2(-60, 12), str(int(v.speed_kmh())), 44, UI.WHITE, C, 120)
 		UI.text(paint, c + Vector2(-60, 34), "nós" if v.is_boat else ("km/h  •  %d m" % int(v.altitude()) if v.is_air else "km/h"), 16, UI.DIM, C, 120)
 		_bar(c + Vector2(-42, 56), 84, v.hp / 100.0, Color("ffb13d") if v.hp > 30.0 else Color("ff4545"))

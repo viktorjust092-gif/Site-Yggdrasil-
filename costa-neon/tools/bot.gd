@@ -291,6 +291,143 @@ func t_veiculos() -> void: ## todos os 96 veículos aceleram e continuam de pé
 	G.traffic.enabled = true
 	G.pop.enabled = true
 
+func t_pista() -> void: ## pista de testes: mede aceleração, frenagem, curva, slalom e derrapagem de todos os veículos de rua
+	G.police.suspended = true
+	G.traffic.enabled = false
+	G.pop.enabled = false
+	var plate := StaticBody3D.new()
+	plate.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(60000, 10, 60000)
+	cs.shape = bx
+	plate.add_child(cs)
+	add_child(plate)
+	plate.global_position = Vector3(0, 2995, 0)
+	var ids := CarMesh.SPECS.keys().filter(func(k: String) -> bool: return not CarMesh.SPECS[k].has("boat") and not CarMesh.SPECS[k].has("air"))
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--kinds="): ids = Array(a.substr(8).split(","))
+	var vs: Array[Vehicle] = []
+	for k: String in ids:
+		var v := Vehicle.new()
+		add_child(v)
+		v.setup(k)
+		v.npc_driver = true
+		vs.append(v)
+	var n := vs.size()
+	var R := []
+	for i in n: R.append({})
+	var put := func(sp: float) -> void:
+		for i in n:
+			var v := vs[i]
+			v.set_mode(Vehicle.M.PARKED)
+			v.global_transform = Transform3D(Basis.IDENTITY, Vector3((i % 12) * 900.0 - 5000.0, 3000.12, (i / 12) * 2400.0 - 5000.0))
+			v.throttle = 0.0; v.steer = 0.0; v.brake = 0.0; v.hand = false; v.st = 0.0
+			v.hp = 100.0; v.dead = false; v.burn = 0.0
+			v.set_mode(Vehicle.M.DYN)
+			v.linear_velocity = Vector3(0, 0, -minf(sp, v.spec.top * 0.97))
+			v.angular_velocity = Vector3.ZERO
+			v._pv = v.linear_velocity
+	var ff := func(v: Vehicle) -> float: return rad_to_deg(absf(Vector2(v.fwd_speed, v.global_basis.x.dot(v.linear_velocity)).angle())) if v.linear_velocity.length() > 3.0 else 0.0
+	# 1) arrancada
+	put.call(0.0)
+	await wait(0.5)
+	for v in vs: v.throttle = 1.0
+	for f in 60 * 30:
+		await get_tree().physics_frame
+		for i in n:
+			var kmh := vs[i].speed_kmh()
+			for q: int in [50, 100]: if kmh >= q and not R[i].has("t%d" % q): R[i]["t%d" % q] = f / 60.0
+	for i in n:
+		R[i].vmax = vs[i].speed_kmh()
+		R[i].desv = absf(vs[i].global_position.x - ((i % 12) * 900.0 - 5000.0))
+	# 2) frenagem de 100
+	put.call(27.8)
+	await wait(0.2)
+	for i in n: R[i].z0 = vs[i].global_position.z
+	for v in vs: v.throttle = -1.0; v.brake = 1.0
+	for f in 60 * 8:
+		await get_tree().physics_frame
+		for i in n: if vs[i].fwd_speed < 0.6 and not R[i].has("freio"): R[i].freio = R[i].z0 - vs[i].global_position.z
+	# 3) volante no batente a 60, 100 e máxima
+	for q: Array in [["c60", 16.7], ["c100", 27.8], ["cmax", 200.0]]:
+		put.call(q[1])
+		await wait(0.3)
+		var up := []
+		var sl := []
+		var g := []
+		for i in n: up.append(1.0); sl.append(0.0); g.append(0.0)
+		for v in vs: v.steer = 1.0; v.throttle = 0.6
+		for f in 60 * 3:
+			await get_tree().physics_frame
+			for i in n:
+				up[i] = minf(up[i], vs[i].global_basis.y.y)
+				sl[i] = maxf(sl[i], ff.call(vs[i]))
+				if f > 30: g[i] = maxf(g[i], absf(vs[i].angular_velocity.y) * vs[i].linear_velocity.length() / 9.8)
+		for i in n: R[i][q[0]] = [snappedf(g[i], 0.01), int(sl[i]), snappedf(up[i], 0.01), snappedf(absf(vs[i].angular_velocity.y), 0.01)]
+	# 4) slalom a 90
+	put.call(25.0)
+	await wait(0.3)
+	var su := []
+	var ss := []
+	for i in n: su.append(1.0); ss.append(0.0)
+	for f in 60 * 7:
+		await get_tree().physics_frame
+		for i in n:
+			vs[i].steer = 1.0 if (f / 45) % 2 == 0 else -1.0
+			vs[i].throttle = 0.5
+			su[i] = minf(su[i], vs[i].global_basis.y.y)
+			ss[i] = maxf(ss[i], ff.call(vs[i]))
+	for i in n: R[i].slalom = [int(ss[i]), snappedf(su[i], 0.01)]
+	# 5) freio de mão a 80 e retomada
+	put.call(22.2)
+	await wait(0.3)
+	var dm := []
+	var rec := []
+	for i in n: dm.append(0.0); rec.append(-1.0)
+	for f in 60 * 5:
+		var t := f / 60.0
+		for i in n:
+			var v := vs[i]
+			v.hand = t < 0.9
+			v.steer = 1.0 if t < 0.9 else 0.0
+			v.throttle = 0.3 if t < 0.9 else 1.0
+			var a: float = ff.call(v)
+			dm[i] = maxf(dm[i], a)
+			if t > 1.0 and a < 10.0 and rec[i] < 0.0: rec[i] = t - 0.9
+			if a > 25.0: rec[i] = -1.0
+		await get_tree().physics_frame
+	for i in n: R[i].drift = [int(dm[i]), snappedf(rec[i], 0.01), snappedf(vs[i].global_basis.y.y, 0.01), int(vs[i].speed_kmh())]
+	# 6) drift sustentado: puxa a mão, solta e segura volante e acelerador
+	put.call(20.0)
+	await wait(0.3)
+	var seg := []
+	for i in n: seg.append(0.0)
+	for f in 60 * 5:
+		var t := f / 60.0
+		for i in n:
+			vs[i].hand = t < 0.5
+			vs[i].steer = 1.0 if t < 0.5 else (0.6 if t < 3.5 else 0.0)
+			vs[i].throttle = 1.0
+			if ff.call(vs[i]) > 14.0: seg[i] += 1.0 / 60.0
+		await get_tree().physics_frame
+	for i in n: R[i].segura = [snappedf(seg[i], 0.1), int(ff.call(vs[i])), int(vs[i].speed_kmh())]
+	print("   id            0-50  0-100  vmax(ficha)  desvio | 100-0 m | 60: g/desl/pé/giro | 100 | máx | slalom | mão: âng/volta/pé/km/h")
+	for i in n:
+		var r: Dictionary = R[i]
+		print("   %-12s %5.1f %6.1f %5d(%d) %6.1f | %5.1f | %s | %s | %s | %s | %s | drift %s" % [ids[i], r.get("t50", 99.0), r.get("t100", 99.0), int(r.vmax), int(vs[i].spec.top * 3.6), r.desv, r.get("freio", 999.0), r.c60, r.c100, r.cmax, r.slalom, r.drift, r.segura])
+	var ruim := []
+	for i in n:
+		var r: Dictionary = R[i]
+		for k: String in ["c60", "c100", "cmax"]: if r[k][2] < 0.7: ruim.append("%s capota %s" % [ids[i], k])
+		if r.slalom[1] < 0.7: ruim.append(ids[i] + " capota slalom")
+		if r.drift[2] < 0.7: ruim.append(ids[i] + " capota mão")
+		if r.vmax < vs[i].spec.top * 3.6 * 0.82: ruim.append("%s lento %d" % [ids[i], int(r.vmax)])
+	ok(ruim.is_empty(), "nenhum capota ou fica devendo velocidade %s" % [ruim])
+	for v in vs: v.queue_free()
+	plate.queue_free()
+	G.traffic.enabled = true
+	G.pop.enabled = true
+
 func t_dirigir() -> void:
 	G.police.suspended = true
 	for k: String in ["sedan", "solar", CarMesh.SPECS.keys().filter(func(q: String) -> bool: return CarMesh.SPECS[q].has("moto"))[3]]:
@@ -1247,3 +1384,28 @@ func t_k6() -> void: ## sol atrás das palmeiras
 	c.look_at_from_position(p, p + Vector3(d.x, 0.16, 0) * 10.0)
 	await wait(1.5)
 	await shot("k_sol2")
+
+func t_n1() -> void: ## direção: câmera, rolagem da carroceria, derrapagem e capô
+	G.police.suspended = true
+	G.traffic.enabled = false
+	G.sky.hour = 16.4
+	for q: Array in [["muscle", 0], ["suv", 1], ["ninja", 2]]:
+		await go(Vector3(980, 0.4, 330))
+		for v: Vehicle in G.traffic.all().duplicate(): G.traffic.drop(v)
+		var v: Vehicle = G.traffic.take(q[0], Vector3(976, 0.15, 330), 0.0)
+		pl.enter_vehicle(v)
+		await wait(0.4)
+		v.linear_velocity = Vector3(0, 0, -21)
+		Input.action_press("move_forward")
+		await wait(0.9)
+		Input.action_press("move_left")
+		if q[1] != 1: Input.action_press("handbrake")
+		await wait(0.55)
+		await shot("n1_" + q[0])
+		if q[1] == 0:
+			pl.cam_mode = 2
+			await wait(0.1)
+			await shot("n1_capo")
+			pl.cam_mode = 0
+		for a: String in ["move_left", "handbrake", "move_forward"]: Input.action_release(a)
+		pl.exit_vehicle(true)
