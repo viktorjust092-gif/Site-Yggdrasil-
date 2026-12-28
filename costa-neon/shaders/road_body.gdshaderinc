@@ -1,5 +1,6 @@
 // Asfalto: UV.x = lateral (m), UV.y = longitudinal (m), UV2.x = distância ao cruzamento, UV2.y = densidade urbana
-// COLOR.r = tem faixas, COLOR.g = meia largura/10, COLOR.ba = direção da via
+// COLOR.r: 1 avenida com faixas; 0.4 rua secundária; 0.3 rua de paralelepípedo; 0.22 cruzamento de paralelepípedo; 0 liso
+// COLOR.g = meia largura/10, COLOR.ba = direção da via
 #include "common.gdshaderinc"
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 #include "detail.gdshaderinc"
@@ -61,12 +62,22 @@ void fragment() {
 	float tone = detailed ? det_tone(duv, D_ASFALTO) : 1.0;
 	vec2 dn = detailed ? det_xy(duv, D_ASFALTO) : vec2(0.0);
 	float fine = clamp(tone * 0.5, 0.0, 1.0);
+	bool pedra = COLOR.r > 0.15 && COLOR.r < 0.35;
+	bool rua = COLOR.r > 0.25 && COLOR.r < 0.5;
+	if (pedra) { // paralelepípedos atravessados na pista
+		vec2 pv = vec2(UV.x, UV.y) * 0.9;
+		tone = detailed ? det_tone(pv, D_PEDRA) : 1.0;
+		vec2 pn = detailed ? det_xy(pv, D_PEDRA) : vec2(0.0);
+		dn = COLOR.b > 0.75 ? vec2(-pn.y, pn.x) : pn;
+		fine = clamp(tone * 0.6, 0.0, 1.0);
+	}
 	vec3 col = mix(vec3(0.072, 0.073, 0.080), vec3(0.150, 0.146, 0.146), n2) * tone;
+	if (pedra) { col = mix(vec3(0.17, 0.155, 0.145), vec3(0.29, 0.27, 0.25), n2) * tone; }
 	// remendos retangulares
 	vec2 pc = floor(vec2(UV.x / 3.5, UV.y / 9.0));
 	float ph = hash2(pc + floor(wp.xz / 240.0));
 	vec2 pf = fract(vec2(UV.x / 3.5, UV.y / 9.0));
-	float patch_m = step(0.84, ph) * step(0.12, pf.x) * step(pf.x, 0.85) * step(0.2, pf.y) * step(pf.y, 0.62 + ph * 0.2);
+	float patch_m = (pedra ? 0.0 : step(0.84, ph)) * step(0.12, pf.x) * step(pf.x, 0.85) * step(0.2, pf.y) * step(pf.y, 0.62 + ph * 0.2);
 	col *= mix(1.0, 0.68, patch_m);
 	// desgaste das trilhas de pneu
 	float track = exp(-pow(abs(abs(abs(lat) - 3.5) - 1.75) - 0.75, 2.0) * 9.0);
@@ -83,6 +94,10 @@ void fragment() {
 		float stopl = step(4.9, dcross) * step(dcross, 5.35) * step(abs(lat), hw - 0.4);
 		paint = max(max(yel, wh), max(zebra, stopl * 0.9));
 		pcol = mix(vec3(0.70, 0.70, 0.68), vec3(0.78, 0.52, 0.07), step(0.5, yel));
+	}
+	else if (rua) { // faixa de pedestre e retenção na boca da rua
+		paint = step(0.9, dcross) * step(dcross, 3.1) * step(fract(lat / 1.0 + 0.24), 0.52) * step(abs(lat), hw - 0.2);
+		paint = max(paint, step(3.9, dcross) * step(dcross, 4.25) * step(abs(lat), hw - 0.3) * 0.9);
 	}
 	paint *= 0.6 + 0.4 * smoothstep(0.25, 0.6, n2);
 	paint *= smoothstep(0.42, 0.62, tone); // a tinta falha nas trincas e entre a brita
@@ -112,7 +127,7 @@ void fragment() {
 	ROUGHNESS = mix(0.84, 0.62, fine);
 	SPECULAR = 0.35;
 #ifdef WET
-	float gutter = smoothstep(hw - 2.2, hw, abs(lat)) * 0.14 * COLOR.r;
+	float gutter = smoothstep(hw - 2.2, hw, abs(lat)) * 0.14 * step(0.25, COLOR.r);
 	float wt = g_wet * mix(0.22, 1.0, smoothstep(0.06, 0.2, UV2.y)); // rodovia e pista drenam melhor
 	float pud = smoothstep(0.60, 0.68, n1 * 0.72 + n2 * 0.26 + gutter + wt * 0.14) * step(0.05, g_wet) * mix(0.35, 1.0, smoothstep(0.06, 0.2, UV2.y));
 	float damp = wt * smoothstep(0.32, 0.66, n1 + n2 * 0.3);

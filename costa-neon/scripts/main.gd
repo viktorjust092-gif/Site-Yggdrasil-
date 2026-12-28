@@ -26,6 +26,7 @@ func _ready() -> void:
 	MapData.init()
 	Mats.init()
 	Props.init()
+	Kit.init()
 	menu.build_preview()
 	play_root = Node3D.new()
 	play_root.name = "Mundo"
@@ -38,7 +39,7 @@ func _ready() -> void:
 	world = World.new()
 	G.world = world
 	play_root.add_child(world)
-	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police], ["life", Life], ["lens", Lens], ["light_pool", LightPool], ["near", Near]]:
+	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police], ["life", Life], ["lens", Lens], ["light_pool", LightPool], ["near", Near], ["field", Field]]:
 		var n: Node = q[1].new()
 		n.name = q[0].capitalize()
 		G.set(q[0], n)
@@ -50,7 +51,7 @@ func _ready() -> void:
 	G.places = Places.new()
 	G.hud = Hud.new()
 	G.touch_ui = TouchUi.new()
-	for n: Node in [G.fx, player, G.traffic, G.pop, G.life, G.police, G.missions, G.places, G.secret_sys, Landmarks.new(), G.lens, G.light_pool, G.near]: play_root.add_child(n)
+	for n: Node in [G.fx, player, G.traffic, G.pop, G.life, G.police, G.missions, G.places, G.secret_sys, Landmarks.new(), G.lens, G.light_pool, G.near, G.field]: play_root.add_child(n)
 	add_child(G.hud)
 	add_child(G.touch_ui)
 	G.touch_ui.process_mode = PROCESS_MODE_PAUSABLE
@@ -68,7 +69,11 @@ func _ready() -> void:
 	print("GANGSTER CITY pronto em %d ms" % Time.get_ticks_msec())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bot") or a.begins_with("--shots"):
-			var b: Node = load("res://tools/bot.gd").new()
+			var scr: GDScript = load("res://tools/bot.gd")
+			if scr == null or not scr.can_instantiate(): # robô com erro de script: sai na hora em vez de ficar aberto
+				get_tree().quit(2)
+				return
+			var b: Node = scr.new()
 			b.process_mode = PROCESS_MODE_ALWAYS
 			add_child(b)
 			break
@@ -150,7 +155,7 @@ func game_over(kind: String) -> void:
 		# hospital / delegacia: calçada do cruzamento mais próximo dentro da cidade
 		var n: Vector2 = MapData.nodes[MapData.nearest_node(_town_near(player.global_position))]
 		if kind == "busted" and MapData.in_cap(n): n = Vector2.ZERO
-		p = Vector3(n.x + 10.5, 0.3, n.y + 10.5)
+		p = Vector3(n.x + 10.5, 0.3 + Terra.town_y(n), n.y + 10.5)
 	player.revive(p)
 	world.focus = p
 	world.force_load(p)

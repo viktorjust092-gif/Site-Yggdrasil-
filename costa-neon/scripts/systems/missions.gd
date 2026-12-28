@@ -7,7 +7,7 @@ const INFO := [
 	{id = "corrida", nome = "Maré Alta", sub = "Corrida de rua na avenida litorânea", rew = 6000, pos = Vector3(966.5, 0.05, 330), hora = -1.0},
 	{id = "carga", nome = "Carga Quente", sub = "Entregue o furgão com a polícia na cola", rew = 9000, pos = Vector3(-120, 0.12, 611), hora = -1.0},
 	{id = "porto", nome = "Ferrugem e Chumbo", sub = "Emboscada contra os Neon Vipers no cais", rew = 14000, pos = Vector3(156, 0.12, 730.5), hora = -1.0},
-	{id = "luzes", nome = "Luzes no Mar", sub = "O que o faroleiro viu naquela noite?", rew = 25000, pos = Vector3(880, 2.0, -868), hora = 21.3},
+	{id = "luzes", nome = "Luzes no Mar", sub = "O que o faroleiro viu naquela noite?", rew = 25000, pos = Vector3(880, -0.42, -868), hora = 21.3},
 ]
 
 var markers := {}

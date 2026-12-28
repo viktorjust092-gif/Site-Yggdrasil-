@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
-// Props em MultiMesh: COLOR.rgb = cor, COLOR.a = material (det_id); UV2.x = emissão noturna; UV2.y = luz de semáforo
+// Props em MultiMesh: COLOR.rgb = cor, COLOR.a = material (det_id); UV2.x = emissão noturna; UV2.y = luz de semáforo (1..3) ou 8 = tinta da instância
 global uniform float g_night;
 global uniform float g_signal;
 #include "detail.gdshaderinc"
@@ -17,14 +17,15 @@ void vertex() {
 	e = UV2;
 	vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	op = VERTEX * s;
-	on = NORMAL;
+	on = NORMAL / max(s, vec3(0.0001));
 	mat4 mv = MODELVIEW_MATRIX;
 	ax = normalize(mv[0].xyz);
 	ay = normalize(mv[1].xyz);
 	az = normalize(mv[2].xyz);
 }
 void fragment() {
-	vec3 c = COLOR.rgb;
+	vec3 c = COLOR.rgb * (e.y > 7.5 ? cu.rgb : vec3(1.0));
+	vec3 no = normalize(on);
 	int id = det_id(COLOR.a);
 	ROUGHNESS = 0.55;
 	SPECULAR = 0.35;
@@ -32,18 +33,19 @@ void fragment() {
 		vec2 uv;
 		vec3 t;
 		vec3 b;
-		det_axis(op, on, uv, t, b);
+		det_axis(op, no, uv, t, b);
+		if (id == 6 && abs(no.x) > abs(no.z)) { uv = op.zx; t = vec3(0.0, 0.0, 1.0); b = vec3(-1.0, 0.0, 0.0); } // telhas correm no sentido da queda
 		float l = float(id);
 		uv *= DET_S[id];
 		c *= mix(1.0, det_tone(uv, l), 0.85);
-		vec3 n = det_bend(normalize(on), t, b, det_xy(uv, l), DET_B[id]);
-		NORMAL = normalize(ax * n.x + ay * n.y + az * n.z) * (FRONT_FACING ? 1.0 : -1.0);
+		no = det_bend(no, t, b, det_xy(uv, l), DET_B[id]);
 		ROUGHNESS = 0.8;
 	}
+	NORMAL = normalize(ax * no.x + ay * no.y + az * no.z) * (FRONT_FACING ? 1.0 : -1.0);
 	ALBEDO = c;
 	vec3 em = e.x > 3.5 ? c * e.x * 0.28 : c * e.x * mix(0.15, 2.4, g_night);
 	int sg = int(e.y + 0.5);
-	if (sg > 0) {
+	if (sg > 0 && sg < 4) {
 		// g_signal 0..1; cu.x = eixo (0 = N/S, 1 = L/O)
 		float ph = fract(g_signal + cu.x * 0.5);
 		int lit = ph < 0.42 ? 3 : (ph < 0.5 ? 2 : 1);

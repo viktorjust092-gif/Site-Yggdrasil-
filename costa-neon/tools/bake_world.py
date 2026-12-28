@@ -22,10 +22,20 @@ ISL = [
  [(780,900),(840,900),(815,965)], [(380,910),(395,880),(445,880),(440,915)], [(1310,940),(1365,960),(1355,1000),(1320,985)],
  [(640,-20),(760,15),(860,60),(820,100),(850,130),(920,150),(1010,120),(1060,95),(1190,100),(1250,60),(1325,40),(1270,-20)],
  [(525,1200),(525,1100),(560,1040),(630,1015),(700,1045),(735,1060),(755,1000),(830,985),(860,955),(950,990),(1030,1015),(1090,1030),(1180,1070),(1260,1080),(1320,1200)]]
-TOWNS = [ # nome, px, py, raio em quadras, estilo (MapData.D: 2 orla, 3 centro, 4 porto, 5 jardim)
- ("Porto Serrano",505,775,4,2),("Pedra Negra",625,310,3,4),("Nova Esperança",1075,250,5,3),("Baía Dourada",1140,420,3,2),("São Cristo",1075,770,3,5),
- ("Oeste Velho",300,480,4,3),("Barra Mansa",235,800,3,5),("Ponta Norte",240,225,2,5),("Las Brisas",1440,330,4,2),("Porto Leste",1415,765,4,4),
- ("Fronteira",990,60,4,3),("Vale do Sul",880,1060,5,3),("Maresias",640,1070,3,2),("Vila Boiadeira",640,650,2,5),("Arraial da Lagoa",820,250,2,5)]
+TOWNS = [ # nome, px, py, quadras (120 m), estilo (MapData.D: 2 orla, 3 centro, 4 porto, 5 jardim)
+ ("Porto Serrano",505,775,150,2),("Pedra Negra",625,310,110,4),("Nova Esperança",1075,250,230,3),("Baía Dourada",1140,420,130,2),("São Cristo",1075,770,140,5),
+ ("Oeste Velho",300,480,190,3),("Barra Mansa",235,800,100,5),("Ponta Norte",240,225,64,5),("Las Brisas",1440,330,200,2),("Porto Leste",1415,765,170,4),
+ ("Fronteira",990,60,150,3),("Vale do Sul",880,1060,220,3),("Maresias",640,1070,120,2),("Vila Boiadeira",640,650,60,5),("Arraial da Lagoa",852,268,56,5)]
+# vilas e cidades menores: a posicao e um palpite, o gerador desliza ate o melhor terreno
+VILAS = [("Santa Aurora",560,420,46,5),("Rio Manso",520,560,34,5),("Itapemar",455,690,52,2),("Pontal do Sal",590,810,30,2),("Campo Largo",720,660,44,5),
+ ("Enseada Azul",760,775,38,2),("Morro Alto",830,450,36,5),("Santa Cecilia",905,300,40,5),("Praia do Forte",880,215,30,2),("Vila Prata",1010,520,42,5),
+ ("Recanto",1110,560,32,5),("Boa Vista",1160,650,48,3),("Coqueiral",1110,860,34,2),("Angra Branca",985,770,30,2),("Barreiras",200,330,44,5),
+ ("Sao Miguel",330,400,30,5),("Cachoeira",190,620,48,5),("Pedra do Sino",290,700,40,5),("Vila Mar",330,850,30,2),("Farol das Almas",490,210,24,2),
+ ("Areia Branca",1410,480,46,2),("Solaria",1470,600,56,3),("Dunas",1395,880,34,5),("Mirante do Sol",1455,215,30,2),("Ilha Bela",1215,850,26,2),
+ ("Marco Zero",820,55,34,5),("Vila do Gelo",1150,45,44,5),("Porto Frio",905,140,26,4),("Terra Roxa",1040,1090,48,5),("Alvorada",1240,1150,40,5),
+ ("Barra do Sul",740,1110,40,2),("Ribeirao Fundo",560,1140,30,5)]
+PISTAS = [("Oeste Velho",(-1,1)),("Las Brisas",(1,1)),("Porto Leste",(1,1)),("Fronteira",(1,-1)),("Vale do Sul",(1,1)),("Nova Esperança",(-1,1)),("Maresias",(-1,1))]
+ACENTO = {"Santa Cecilia":"Santa Cecília","Sao Miguel":"São Miguel","Ribeirao Fundo":"Ribeirão Fundo"}
 AIR = (-3300.0, 360.0, 1000.0, 260.0) # aeroporto: centro e meias extensoes
 def noise(n, order=3):
     a = R.rand(int(H / n) + 3, int(W / n) + 3)
@@ -50,47 +60,167 @@ ring = (np.abs(X / 980) ** 4 + np.abs(Z / 980) ** 4) ** .25
 city = ring < 1.09
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-T = []
-flat = np.zeros((H, W))
-for n, px, py, r, st in TOWNS:
-    x, z = wp(px, py); i, j = round(x / 120), round(z / 120)
-    T.append(dict(nome=n, i=i, j=j, r=r, st=st))
-    d = np.hypot(X - i * 120, Z - j * 120); rr = (r + .7) * 120 + 90
-    land |= d < rr + 60
-    flat = np.maximum(flat, 1 - smooth(rr, rr + 750, d))
-dA = np.maximum(np.maximum(np.abs(X - AIR[0]) - AIR[2], np.abs(Z - AIR[1]) - AIR[3]), 0)
-land |= dA < 120; flat = np.maximum(flat, 1 - smooth(60, 600, dA))
-lab, n = nd.label(land); sz = nd.sum(land, lab, range(1, n + 1))
-for k, s in enumerate(sz):
-    if s < 60: land[lab == k + 1] = False
-di = nd.distance_transform_edt(land) * C
-do = nd.distance_transform_edt(~(land | city)) * C
-sd = np.where(land | city, -nd.distance_transform_edt(land | city) * C, do)
-# relevo
 ridge = 1 - np.abs(fbm(96, 6) * 2 - 1) * 2.2
 hills = fbm(48, 6)
-mtn = np.zeros((H, W))
-for px, py, h, s in [(965,385,640,2600),(575,370,360,1900),(700,490,430,2300),(250,370,400,2700),(1455,620,430,2400),(900,20,300,2500),(960,1090,330,2300),(1050,620,300,1900),(610,745,170,1500),(260,680,260,1700),(1190,860,150,700),(450,215,130,700),(1210,190,140,600)]:
-    x, z = wp(px, py); mtn = np.maximum(mtn, h * np.exp(-((X - x) ** 2 + (Z - z) ** 2) / (2 * s * s) * 1.6))
-hh = mtn * np.clip(.35 + ridge * .5 + hills * .45, .1, 1.25) + hills ** 2 * 60
-vx, vz = wp(965, 385); dv = np.hypot(X - vx, Z - vz)   # vulcao com cratera
-hh = np.maximum(hh, 600 * np.exp(-dv / 1500)) - 230 * np.exp(-(dv / 330) ** 2)
-hh *= smooth(40, 1400, di) * .9 + .1 * smooth(30, 300, di)
-hh = np.where(land, SEA + 1.5 * smooth(0, 70, di) + hh, SEA - np.minimum(do * .06, 28))
-hh = np.where(land, hh * (1 - flat), hh)
-hh = np.where(land & (flat > .999), 0, hh)
 wet = fbm(72, 4)
+MTN = [(965,385,640,2600),(575,370,360,1900),(700,490,430,2300),(250,370,400,2700),(1455,620,430,2400),(900,20,300,2500),(960,1090,330,2300),(1050,620,300,1900),(610,745,170,1500),(260,680,260,1700),(1190,860,150,700),(450,215,130,700),(1210,190,140,600)]
+mtn = np.zeros((H, W))
+for px, py, h, s in MTN:
+    x, z = wp(px, py); mtn = np.maximum(mtn, h * np.exp(-((X - x) ** 2 + (Z - z) ** 2) / (2 * s * s) * 1.6))
+vx, vz = wp(965, 385); dv = np.hypot(X - vx, Z - vz)   # vulcao com cratera
+def clean(land):
+    lab, n = nd.label(land); sz = nd.sum(land, lab, range(1, n + 1))
+    small = np.r_[False, sz < 60]
+    return land & ~small[lab]
+def relief(land):
+    di = nd.distance_transform_edt(land) * C
+    h = mtn * np.clip(.35 + ridge * .5 + hills * .45, .1, 1.25) + hills ** 2 * 60
+    h = np.maximum(h, 600 * np.exp(-dv / 1500)) - 230 * np.exp(-(dv / 330) ** 2)
+    return h * (smooth(40, 1400, di) * .9 + .1 * smooth(30, 300, di)), di
+land = clean(land)
+h0, d0 = relief(land)
+# grade de quadras (120 m): terra, altura media e inclinacao
+QX, QZ = 166, 106
+def qgrid(a, order=1):
+    j, i = np.mgrid[-QZ:QZ + 1, -QX:QX + 1]
+    return nd.map_coordinates(a.astype(float), [(j * 120. - OZ) / C - .5, (i * 120. - OX) / C - .5], order=order, mode='nearest')
+ql = qgrid(nd.uniform_filter(land.astype(float), 5)); qh = qgrid(nd.uniform_filter(h0, 5))
+gy, gx = np.gradient(h0, C); qs = qgrid(nd.uniform_filter(np.hypot(gx, gy), 7))
+qr = np.random.RandomState(9)
+def qnoise(n):
+    a = qr.rand(2 * QZ // n + 4, 2 * QX // n + 4); return nd.zoom(a, n, order=3, mode='nearest')[:2 * QZ + 1, :2 * QX + 1]
+qn = qnoise(5) * .6 + qnoise(3) * .4
+own = np.full(ql.shape, -1)                       # quadra -> cidade
+ban = np.zeros(ql.shape, bool)
+J, I = np.mgrid[-QZ:QZ + 1, -QX:QX + 1]
+ban |= (np.abs(I) < 20) & (np.abs(J) < 20)        # capital e baia
+ban |= (np.abs(I * 120 - AIR[0]) < AIR[2] + 420) & (np.abs(J * 120 - AIR[1]) < AIR[3] + 420)
+ban |= np.hypot(I * 120 - vx, J * 120 - vz) < 1500
+ban |= (np.abs(I) > QX - 8) | (np.abs(J) > QZ - 8)
+def grow(i0, j0, n, idx):
+    """cresce ate o tamanho pedido; onde a costa aperta, aterra um pouco do mar raso"""
+    for lim in (.8, .5, .25, .05):
+        r = _grow(i0, j0, n, lim)
+        if len(r) >= n * .7: break
+    for (i, j) in r: own[j + QZ, i + QX] = idx
+    return r
+def _grow(i0, j0, n, lim):
+    """quadra a quadra a partir do centro, preferindo perto, plano e baixo"""
+    near = nd.distance_transform_edt(own < 0) if (own >= 0).any() else np.full(ql.shape, 99.)
+    q = [(0., i0, j0)]; seen = {(i0, j0)}; out = []
+    while q and len(out) < n:
+        c, i, j = heapq.heappop(q); out.append((i, j))
+        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            u, v = i + a, j + b
+            if (u, v) in seen or abs(u) >= QX or abs(v) >= QZ: continue
+            seen.add((u, v)); y, x = v + QZ, u + QX
+            core = max(abs(u - i0), abs(v - j0)) <= 1
+            if ban[y, x] or near[y, x] < 6 or (ql[y, x] < lim and not core): continue
+            heapq.heappush(q, (math.hypot(u - i0, v - j0) * (.62 + .85 * qn[y, x]) + qh[y, x] * .035 + qs[y, x] * 14 + (0 if ql[y, x] > .97 else .8), u, v))
+    S_ = set(out)
+    for _ in range(2):                            # fecha buracos e corta pontas de uma quadra
+        for (i, j) in list(S_):
+            for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                u, v = i + a, j + b
+                if (u, v) not in S_ and not ban[v + QZ, u + QX] and sum((u + c, v + d) in S_ for c, d in ((1, 0), (-1, 0), (0, 1), (0, -1))) >= 3: S_.add((u, v))
+        for (i, j) in list(S_):
+            if sum((i + c, j + d) in S_ for c, d in ((1, 0), (-1, 0), (0, 1), (0, -1))) <= 1 and max(abs(i - i0), abs(j - j0)) > 1: S_.discard((i, j))
+    return sorted(S_)
+T = []
+for n, px, py, k, st in TOWNS:
+    x, z = wp(px, py); i, j = round(x / 120), round(z / 120)
+    T.append(dict(nome=n, i=i, j=j, st=st, cel=grow(i, j, k, len(T))))
+for n, px, py, k, st in VILAS:
+    x, z = wp(px, py); i, j = round(x / 120), round(z / 120)
+    near = nd.distance_transform_edt(own < 0)
+    best = None
+    for a in range(-16, 17):
+        for b in range(-16, 17):
+            u, v = i + a, j + b
+            if abs(u) > QX - 9 or abs(v) > QZ - 9: continue
+            y, x_ = v + QZ, u + QX
+            if ban[y, x_] or near[y, x_] < 11 or ql[y, x_] < .98: continue
+            coast = ql[max(y - 4, 0):y + 5, max(x_ - 4, 0):x_ + 5].min()
+            c = math.hypot(a, b) * .35 + qh[y, x_] * .06 + qs[y, x_] * 30 + (3.0 * coast if st == 2 else 0)
+            if best is None or c < best[0]: best = (c, u, v)
+    if best is None: print('sem lugar para', n); continue
+    T.append(dict(nome=ACENTO.get(n, n), i=best[1], j=best[2], st=st, cel=grow(best[1], best[2], k, len(T))))
+# povoados do interior: preenchem os vazios, sempre no ponto mais longe de tudo
+NOMES = ["Lagoinha","Taquaral","Serra Verde","Buritizal","Capão Alto","Olho d'Água","Jatobá","Mangueiral","Pau-Brasil","Ipê Amarelo","Cachoeirinha","Três Marias","Bom Jesus","Aldeia Velha","Sapucaia","Vargem Grande","Canto da Serra","Barro Preto","Pedra Lisa","Santo Antônio","Vila Nova","Corredeira","Cruz Alta","Água Santa"]
+for n in NOMES:
+    near = nd.distance_transform_edt(own < 0)
+    ok = ~ban & (ql > .985) & (qh < 190) & (qs < .15) & (near >= 13)
+    if not ok.any(): print('povoados ate', n); break
+    sc = np.where(ok, np.minimum(near, 26) - qs * 40 - qh * .012 + qn * 2, -1e9)
+    y, x_ = np.unravel_index(sc.argmax(), sc.shape)
+    i, j = int(I[y, x_]), int(J[y, x_])
+    T.append(dict(nome=n, i=i, j=j, st=5, cel=grow(i, j, int(14 + 18 * qr.rand()), len(T))))
+for t in T: t['r'] = max(2, math.ceil(math.sqrt(len(t['cel']) / math.pi)))
+tm = np.zeros((H, W), bool)                       # mascara urbana em 25 m
+for t in T:
+    for i, j in t['cel']:
+        x0, z0 = (i * 120 - 60 - OX) / C, (j * 120 - 60 - OZ) / C
+        tm[int(math.floor(z0)):int(math.ceil(z0 + 4.8)), int(math.floor(x0)):int(math.ceil(x0 + 4.8))] = True
+dT, (ny, nx) = nd.distance_transform_edt(~tm, return_indices=True); dT = dT * C
+# cota de cada cidade: 0 no litoral, altitude natural arredondada no interior
+qdi = qgrid(d0); lev = np.zeros((H, W))
+for t in T:
+    m = np.array([qh[j + QZ, i + QX] for i, j in t['cel']]); c = min(qdi[j + QZ, i + QX] for i, j in t['cel'])
+    t['y'] = 0. if c < 420 or t['st'] in (2, 4) else round(float(np.clip(np.median(m) * .6, 0, 40)), 1)
+    for i, j in t['cel']:
+        x0, z0 = (i * 120 - 60 - OX) / C, (j * 120 - 60 - OZ) / C
+        lev[int(math.floor(z0)):int(math.ceil(z0 + 4.8)), int(math.floor(x0)):int(math.ceil(x0 + 4.8))] = t['y']
+lev = lev[ny, nx]
+# pistas de pouso: retangulo plano perto da cidade
+AIRS = [dict(nome="Aeroporto Internacional", x=AIR[0] - AIR[2], z=AIR[1] - AIR[3], w=AIR[2] * 2, h=AIR[3] * 2, t=-1)]
+rA = np.zeros((H, W), bool)
+def rect(m, x, z, w, h): m[int((z - OZ) / C):int((z + h - OZ) / C), int((x - OX) / C):int((x + w - OX) / C)] = True
+rect(rA, AIRS[0]['x'], AIRS[0]['z'], AIRS[0]['w'], AIRS[0]['h'])
+for n, (sx, sz) in PISTAS:
+    k = next(q for q, t in enumerate(T) if t['nome'] == n); t = T[k]; best = None
+    for a in range(-34, 35):
+        for b in range(-34, 35):
+            i, j = t['i'] + a, t['j'] + b                                   # canto: 10 x 3 quadras
+            if abs(i) > QX - 14 or abs(j) > QZ - 8: continue
+            y, x_ = j + QZ, i + QX
+            if ban[y:y + 4, x_:x_ + 11].any() or ql[y:y + 3, x_:x_ + 10].min() < .75: continue
+            if (own[y - 2:y + 5, x_ - 2:x_ + 12] >= 0).any(): continue
+            d = math.hypot(i + 5 - t['i'], j + 1 - t['j'])
+            c = d + qh[y:y + 3, x_:x_ + 10].max() * .12 + qs[y:y + 3, x_:x_ + 10].max() * 30
+            if best is None or c < best[0]: best = (c, i, j)
+    if best is None: print('sem pista em', n); continue
+    r = dict(nome="Aeródromo de " + n, x=best[1] * 120 - 60, z=best[2] * 120 - 60, w=1200, h=360, t=k)
+    AIRS.append(r); rect(rA, r['x'], r['z'], r['w'], r['h']); ban[best[2] + QZ - 1:best[2] + QZ + 5, best[1] + QX - 1:best[1] + QX + 12] = True
+dA, (ay_, ax_) = nd.distance_transform_edt(~rA, return_indices=True); dA = dA * C
+levA = np.zeros((H, W))
+for r in AIRS:
+    m = np.zeros((H, W), bool); rect(m, r['x'], r['z'], r['w'], r['h'])
+    r['y'] = 0. if r['t'] < 0 or (d0[m].min() < 500 and dT[m].min() > 900) else T[r['t']]['y']; levA[m] = r['y']
+    print('  pista', r['nome'], 'y', r['y'], 'h0 med %.0f' % np.median(h0[m]), 'costa %.0f' % d0[m].min())
+levA = levA[ay_, ax_]
+land = clean(land | (dT < 130) | (dA < 120))
+fT, fA = 1 - smooth(100, 640, dT), 1 - smooth(60, 560, dA)
+flat = np.maximum(fT, fA); goal = np.where(fT + fA > 0, (lev * fT ** 2 + levA * fA ** 2) / np.maximum(fT ** 2 + fA ** 2, 1e-9), 0)
+goal = np.where(tm, lev, np.where(rA, levA, goal))
+hh, di = relief(land)
+do = nd.distance_transform_edt(~(land | city)) * C
+sd = np.where(land | city, -nd.distance_transform_edt(land | city) * C, do)
+hh = np.where(land, SEA + 1.5 * smooth(0, 70, di) + hh, SEA - np.minimum(do * .06, 28))
+# morros colados nas cidades: e onde sobem as comunidades
+bump = np.clip((qnoise(6) - .52) * 2.6, 0, 1); bump = nd.map_coordinates(bump, [(Z / 120 + QZ), (X / 120 + QX)], order=1, mode='nearest')
+hh += np.where(land, bump * 92 * smooth(150, 480, dT) * (1 - smooth(700, 1500, dT)) * smooth(150, 500, di) * smooth(200, 500, dA), 0)
+shoreh = SEA + 1.4 * smooth(0, 70, di)             # praia em frente das cidades do litoral
+hh = np.where(land, hh * (1 - flat) + np.where(goal > .5, goal, shoreh) * flat, hh)
+hh = np.where(tm | (dT < 45) & (di > 60), lev, hh); hh = np.where(rA, levA, hh)
 gy, gx = np.gradient(hh, C); slope = np.hypot(gx, gy)
 # ---------------- rodovias
 G = 4; gw, gh = W // G, H // G; gc = C * G
 def gcell(x, z): return int((x - OX) / gc), int((z - OZ) / gc)
 th = hh[::G, ::G]; tw = (~land)[::G, ::G]
-block = (rad[::G, ::G] < 1230) | (dA[::G, ::G] < 90)
-for t in T: block |= np.hypot(X[::G, ::G] - t['i'] * 120, Z[::G, ::G] - t['j'] * 120) < (t['r'] + .75) * 120
+def low(m): return m[:gh * G, :gw * G].reshape(gh, G, gw, G).max((1, 3))
+block = (rad[::G, ::G] < 1230) | low(dA < 50) | low(dT < 40)
 town_nodes = set()
-def nodes(t):
-    return [(t['i'] + a, t['j'] + b) for a in range(-t['r'], t['r'] + 1) for b in range(-t['r'], t['r'] + 1) if a * a + b * b <= t['r'] ** 2 + 1]
-for t in T: town_nodes |= set(nodes(t))
+for t in T: town_nodes |= set(t['cel'])
 exits = {}
 def ex(name, tx, tz):
     if name == 'CAP':
@@ -99,26 +229,69 @@ def ex(name, tx, tz):
         p, d = best
         if abs(d[0]): p = (d[0] * (980 ** 4 - p[1] ** 4) ** .25, p[1])
         else: p = (p[0], d[1] * (980 ** 4 - p[0] ** 4) ** .25)
-        return dict(p=p, d=d, q=(p[0] + d[0] * 330, p[1] + d[1] * 330), node=None)
-    if name == 'AIR':
-        return dict(p=(AIR[0] + AIR[2] + 20, AIR[1] - 180), d=(1, 0), q=(AIR[0] + AIR[2] + 200, AIR[1] - 180), node=None, air=1)
-    t = next(t for t in T if t['nome'] == name)
-    dx, dz = tx - t['i'] * 120, tz - t['j'] * 120
-    d = (int(np.sign(dx)), 0) if abs(dx) > abs(dz) else (0, int(np.sign(dz)))
-    n = (t['i'] + d[0] * t['r'], t['j'] + d[1] * t['r'])
-    return dict(p=(n[0] * 120. + d[0] * 60, n[1] * 120. + d[1] * 60), d=d, q=(n[0] * 120. + d[0] * 200, n[1] * 120. + d[1] * 200), node=[n[0], n[1], d[0], d[1]])
+        return dict(p=p, d=d, q=(p[0] + d[0] * 330, p[1] + d[1] * 330), node=None, y=0.)
+    if name.startswith('AIR'):
+        r = AIRS[int(name[3:] or 0)]; cx, cz = r['x'] + r['w'] / 2, r['z'] + r['h'] / 2
+        if name == 'AIR': return dict(p=(AIR[0] + AIR[2] + 20, AIR[1] - 180), d=(1, 0), q=(AIR[0] + AIR[2] + 200, AIR[1] - 180), node=None, air=1, y=0.)
+        o = []
+        for d in ((1, 0), (-1, 0)):
+            p = (cx + d[0] * (r['w'] / 2 + 10), r['z'] + 60.); q = (p[0] + d[0] * 180, p[1])
+            if block[gcell(*q)[1], gcell(*q)[0]]: continue
+            o.append((math.hypot(tx - q[0], tz - q[1]) + (900 if hs0(*q) < -.5 else 0), p, d, q))
+        _, p, d, q = min(o)
+        return dict(p=p, d=d, q=q, node=None, air=1, y=r['y'])
+    t = next(t for t in T if t['nome'] == name); S_ = set(t['cel']); best = None
+    dx, dz = tx - t['i'] * 120, tz - t['j'] * 120; l = math.hypot(dx, dz); dx /= l; dz /= l
+    for i, j in t['cel']:
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if any((i + d[0] * k + a * d[1], j + d[1] * k + a * d[0]) in S_ for k in (1, 2, 3) for a in (-1, 0, 1)): continue
+            q = (i * 120. + d[0] * 200, j * 120. + d[1] * 200); g = gcell(*q)
+            if not (4 < g[0] < gw - 5 and 4 < g[1] < gh - 5) or block[g[1], g[0]]: continue
+            c = (i - t['i']) * dx + (j - t['j']) * dz - abs((i - t['i']) * dz - (j - t['j']) * dx) * .55 + 2.2 * (d[0] * dx + d[1] * dz) - (7 if hs0(*q) < -.5 else 0)
+            near = [e for e in exits.get(name, []) if abs(e[0] - i) + abs(e[1] - j) < 4 and (e[0], e[1], e[2], e[3]) != (i, j, *d)]
+            if near: c -= 50
+            if best is None or c > best[0]: best = (c, i, j, d, q)
+    _, i, j, d, q = best
+    exits.setdefault(name, []).append((i, j, *d))
+    return dict(p=(i * 120. + d[0] * 60, j * 120. + d[1] * 60), d=d, q=q, node=[i, j, d[0], d[1]], y=t['y'])
+def hs0(x, z): return hh[min(max(int((z - OZ) / C), 0), H - 1), min(max(int((x - OX) / C), 0), W - 1)]
 def pos(n):
     if n == 'CAP': return (0, 0)
-    if n == 'AIR': return (AIR[0], AIR[1])
+    if n.startswith('AIR'):
+        r = AIRS[int(n[3:] or 0)]; return (r['x'] + r['w'] / 2, r['z'] + r['h'] / 2)
     t = next(t for t in T if t['nome'] == n); return (t['i'] * 120, t['j'] * 120)
 LINKS = [("CAP","AIR"),("AIR","Vila Boiadeira"),("Vila Boiadeira","Porto Serrano"),("Porto Serrano","Barra Mansa"),("Barra Mansa","Oeste Velho"),("Oeste Velho","Ponta Norte"),("Vila Boiadeira","Pedra Negra"),("Pedra Negra","Arraial da Lagoa"),("Arraial da Lagoa","Nova Esperança"),("CAP","Arraial da Lagoa"),("CAP","Baía Dourada"),("Baía Dourada","Nova Esperança"),("CAP","São Cristo"),("Baía Dourada","Las Brisas"),("Las Brisas","Porto Leste"),("São Cristo","Porto Leste"),("Arraial da Lagoa","Fronteira"),("Nova Esperança","Fronteira"),("São Cristo","Vale do Sul"),("Vale do Sul","Maresias"),("Oeste Velho","Pedra Negra"),("Porto Serrano","Maresias")]
-used = {}; E = set(); fixed = {}; ends = {}
-def dij(a, b):
-    dist = {a: 0.}; prev = {}; q = [(0, a)]
+# ligacoes novas: cada par vizinho que ainda daria uma volta grande ganha estrada
+import itertools
+def water(a, b):
+    n = 40; return sum(hs0(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) < -.5 for k in range(1, n)) / n
+PT = {t['nome']: pos(t['nome']) for t in T}; PT.update({'CAP': (0, 0), 'AIR': pos('AIR')})
+NB = {k: {} for k in PT}
+def link(a, b): d = math.dist(PT[a], PT[b]); NB[a][b] = d; NB[b][a] = d
+for a, b in LINKS: link(a, b)
+def net(a, b, lim):
+    q = [(0., a)]; best = {a: 0.}
     while q:
         c, u = heapq.heappop(q)
+        if u == b: return c
+        if c > lim or c > best[u]: continue
+        for v, d in NB[u].items():
+            if c + d < best.get(v, 1e18): best[v] = c + d; heapq.heappush(q, (c + d, v))
+    return 1e18
+for d, a, b in sorted((math.dist(PT[a], PT[b]) * (1 + 1.6 * water(PT[a], PT[b])), a, b) for a, b in itertools.combinations([k for k in PT if k not in ('CAP', 'AIR')], 2)):
+    dd = math.dist(PT[a], PT[b])
+    if d > 9500 and net(a, b, 1e17) < 1e17: continue
+    if net(a, b, d * 1.55) > d * 1.55: link(a, b); LINKS.append((a, b))
+for k in range(1, len(AIRS)): LINKS.append(('AIR%d' % k, T[AIRS[k]['t']]['nome']))
+print('ligacoes', len(LINKS), 'cidades', len(T))
+used = {}; E = set(); fixed = {}; ends = {}
+def dij(a, b):
+    dist = {a: 0.}; prev = {}; q = [(0, 0., a)]; shut = set()
+    while q:
+        _, c, u = heapq.heappop(q)
         if u == b: break
-        if c > dist[u] + 1e-9: continue
+        if u in shut: continue
+        shut.add(u)
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 if not dx and not dy: continue
@@ -129,7 +302,8 @@ def dij(a, b):
                 k = l * (1 + 9 * abs(th[v[1], v[0]] - th[u[1], u[0]]) / (100 * l) * 3 + (2.2 if tw[v[1], v[0]] else 0))
                 if tuple(sorted((u, v))) in E: k *= .25
                 elif any((v[0] + a, v[1] + bb) in used for a in (-1, 0, 1) for bb in (-1, 0, 1)) : k *= 1.8 if v not in used else 1
-                if c + k < dist.get(v, 1e18): dist[v] = c + k; prev[v] = u; heapq.heappush(q, (c + k, v))
+                if c + k < dist.get(v, 1e18): dist[v] = c + k; prev[v] = u; heapq.heappush(q, (c + k + .62 * math.hypot(v[0] - b[0], v[1] - b[1]), c + k, v))
+    if b not in prev: return None
     p = [b]
     while p[-1] != a: p.append(prev[p[-1]])
     return p[::-1]
@@ -138,6 +312,7 @@ for a, b in LINKS:
     ca, cb = gcell(*A['q']), gcell(*B['q'])
     for q, cc in ((A, ca), (B, cb)): ends.setdefault(cc, q); block[cc[1], cc[0]] = False
     p = dij(ca, cb)
+    if p is None: print('sem caminho', a, b); continue
     for u, v in zip(p, p[1:]): E.add(tuple(sorted((u, v))))
     for u in p: used[u] = 1
 adj = {}
@@ -158,7 +333,7 @@ def want(x, z):
 jh = {}
 for u in key:
     x, z = ends[u]['q'] if u in ends else cp(u)
-    jh[u] = 9. if u in ends and ends[u]['node'] is None and not ends[u].get('air') else (0.05 if u in ends else max(want(x, z), 2.))
+    jh[u] = 9. if u in ends and ends[u]['node'] is None and not ends[u].get('air') else (ends[u]['y'] + .05 if u in ends else max(want(x, z), 2.))
 chains = []; seen = set()
 for u in sorted(key):
     for v in sorted(adj[u]):
@@ -189,7 +364,7 @@ def flat_ends(y):
     y[1] = y[0]; y[-2] = y[-1]; return y
 for u, e in ends.items():                               # acessos retos: cidade/ponte -> no de rodovia
     P = resample([e['p'], e['q']], 24); t = np.clip((np.arange(len(P)) - 1) / (len(P) - 3), 0, 1)
-    y = flat_ends(.05 + (jh[u] - .05) * t)
+    y0 = e['y'] + .05; y = flat_ends(y0 + (jh[u] - y0) * t)
     HW.append(dict(a=kid(('p', u)), b=kid(u), p=[[round(float(v), 2) for v in (q[0], y[i], q[1])] for i, q in enumerate(P)]))
 for c in chains:
     P = resample([ends[u]['q'] if u in ends else cp(u) for u in c], 60)
@@ -214,16 +389,30 @@ bio[(dry > .75) & (hh < 260)] = 5
 farm = (slope < .07) & (hh < 60) & (wet < .52) & (dry < .7) & (di > 250)
 bio[farm] = 6
 bio[(slope > .55) | (hh > 330 + wet * 120)] = 4
-bio[(di < 75) & land & (flat < .9)] = 1
-for t in T:
-    d = np.hypot(X - t['i'] * 120, Z - t['j'] * 120); bio[d < (t['r'] + .6) * 120] = 7
+bio[(di < 75) & land] = 1
+bio[tm] = 7
+# comunidades (8): quadras de encosta coladas nas cidades, fora do caminho das rodovias
+hwm = np.zeros((H, W), bool)
+for h in HW:
+    for q in h['p']: hwm[min(max(int((q[2] - OZ) / C), 0), H - 1), min(max(int((q[0] - OX) / C), 0), W - 1)] = True
+dH = nd.distance_transform_edt(~hwm) * C
+qh2 = qgrid(nd.uniform_filter(hh, 5)); qs2 = qgrid(nd.uniform_filter(slope, 5)); qd = qgrid(dT); qw = qgrid(dH); qa = qgrid(dA); qc = qgrid(di); fn = qnoise(4); FAV = 0
+for y in range(4, 2 * QZ - 3):
+    for x in range(4, 2 * QX - 3):
+        if own[y, x] >= 0 or not 30 < qd[y, x] < 560 or qw[y, x] < 85 or qa[y, x] < 260 or qc[y, x] < 170: continue
+        if qh2[y, x] < 5 or not .055 < qs2[y, x] < .42 or fn[y, x] < .66: continue
+        x0, z0 = ((x - QX) * 120 - 60 - OX) / C, ((y - QZ) * 120 - 60 - OZ) / C
+        bio[int(round(z0)):int(round(z0 + 4.8)), int(round(x0)):int(round(x0 + 4.8))] = 8; FAV += 1
 bio[~land & ~city] = 0; bio[city] = 7
-raw = np.clip(np.round(hh * 40), -32000, 32000).astype('<i2').tobytes() + np.clip(128 + sd / 4, 0, 255).astype(np.uint8).tobytes() + bio.tobytes()
+# nibble alto do bioma: quanto do ruido fino do relevo vale ali (0 nas cidades e pistas)
+nm = np.round(smooth(30, 260, np.minimum(dT, dA)) * 15).astype(np.uint8)
+raw = np.clip(np.round(hh * 40), -32000, 32000).astype('<i2').tobytes() + np.clip(128 + sd / 4, 0, 255).astype(np.uint8).tobytes() + (bio | (nm << 4)).tobytes()
 A = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
 open(A + '/world.bin', 'wb').write(gzip.compress(raw, 9, mtime=0))
-json.dump(dict(w=W, h=H, c=C, towns=T, hw=HW, air=AIR, exits=[dict(id=ids[('p', u)], node=e['node'], p=e['p'], air=e.get('air', 0)) for u, e in ends.items()]), open(A + '/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+TJ = [dict(nome=t['nome'], i=t['i'], j=t['j'], r=t['r'], st=t['st'], y=t['y'], c=[v for q in t['cel'] for v in q]) for t in T]
+json.dump(dict(w=W, h=H, c=C, towns=TJ, airs=[[r['nome'], round(r['x']), round(r['z']), round(r['w']), round(r['h']), r['t'], r['y']] for r in AIRS], hw=HW, air=AIR, exits=[dict(id=ids[('p', u)], node=e['node'], p=e['p'], air=e.get('air', 0)) for u, e in ends.items()]), open(A + '/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 # ---------------- imagem do mapa
-pal = np.array([[28,86,112],[236,190,104],[122,186,72],[52,138,62],[150,118,98],[224,158,88],[176,196,84],[196,184,190]], float)
+pal = np.array([[28,86,112],[236,190,104],[122,186,72],[52,138,62],[150,118,98],[224,158,88],[176,196,84],[196,184,190],[206,140,112]], float)
 col = nd.gaussian_filter(pal[bio], (1, 1, 0))
 depth = np.clip(do / 1500, 0, 1)[..., None]
 col = np.where((land | city)[..., None], col, (1 - depth) * np.array([64, 160, 176]) + depth * np.array([22, 74, 104]))
@@ -236,9 +425,14 @@ for i in range(-7, 8):
 for i, j in town_nodes:
     for a, b in ((1, 0), (0, 1)):
         if (i + a, j + b) in town_nodes: d.line([tuple(v * 2 for v in cell(i * 120, j * 120)), tuple(v * 2 for v in cell((i + a) * 120, (j + b) * 120))], fill=(110, 100, 116), width=1)
+for r in AIRS: d.rectangle([tuple(v * 2 for v in cell(r['x'], r['z'] + r['h'] * .4)), tuple(v * 2 for v in cell(r['x'] + r['w'], r['z'] + r['h'] * .6))], fill=(74, 78, 96), outline=(235, 235, 240))
 mp.resize((2048, 1311), Image.LANCZOS).save(A + '/worldmap.png', optimize=True)
 km = sum(24 * (len(h['p']) - 1) for h in HW) / 1000
+print('comunidades', FAV, 'quadras | maior cidade', max(len(t['cel']) for t in T))
 print('terra %.0f km2 de %.0f km2 | rodovias %.0f km em %d trechos | nos urbanos %d | max %.0f m | bin %d KB json %d KB png %d KB' % ((land | city).sum() * C * C / 1e6, W * H * C * C / 1e6, km, len(HW), len(town_nodes), hh.max(), *[os.path.getsize(A + f) // 1024 for f in ('/world.bin', '/world.json', '/worldmap.png')]))
 
 g = [abs(b[1] - a[1]) / max(math.dist((a[0], a[2]), (b[0], b[2])), 1) for h in HW for a, b in zip(h['p'], h['p'][1:])]
+for h in HW:
+    q = max(abs(b[1] - a[1]) / max(math.dist((a[0], a[2]), (b[0], b[2])), 1) for a, b in zip(h['p'], h['p'][1:]))
+    if q > .09: print('  rampa', round(q, 2), 'em', h['p'][0], h['p'][-1], len(h['p']))
 print('rampa max %.3f' % max(g), 'lances fora de 15-40 m:', sum(not 15 < math.dist((a[0], a[2]), (b[0], b[2])) < 40 for h in HW for a, b in zip(h['p'], h['p'][1:])))

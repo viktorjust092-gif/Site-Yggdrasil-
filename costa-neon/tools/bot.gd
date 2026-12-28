@@ -14,7 +14,7 @@ func _ready() -> void:
 		if a.begins_with("--bot="): list = a.substr(6).split(",")
 		if a.begins_with("--shots="): out = a.substr(8)
 	seed(7)
-	if out != "": get_viewport().disable_3d = true # só desenha o 3D na hora da foto
+	if out != "": RenderingServer.render_loop_enabled = false # sem GPU: só desenha na hora da foto (exige --fixed-fps)
 	await G.main.play()
 	await wait(0.5)
 	for t in list:
@@ -38,6 +38,11 @@ func until(f: Callable, s: float) -> bool:
 		await get_tree().physics_frame
 	return f.call()
 
+## espera os chunks em tempo real: sem desenhar, os quadros passam rápido demais para as threads
+func loaded(ms := 15000) -> void:
+	var t := Time.get_ticks_msec()
+	while not G.world.all_loaded() and Time.get_ticks_msec() - t < ms: await get_tree().process_frame
+
 func hold(a: String, s: float) -> void:
 	Input.action_press(a)
 	await wait(s)
@@ -54,10 +59,11 @@ func go(p: Vector3, y := 0.0) -> void:
 func shot(n: String) -> void:
 	if out == "": return
 	get_viewport().disable_3d = false
-	for i in 4: await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
+	for i in 3: await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, n])
-	get_viewport().disable_3d = true
+	RenderingServer.render_loop_enabled = false
 	print("   foto %s  draws %d  prims %d  vram %.0f MB" % [n, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 
 func immortal() -> void:
@@ -1009,9 +1015,9 @@ func t_mundo() -> void: ## 15 cidades, rodovias contínuas, relevo e grafo
 	ok(bad == 0, "terreno nunca cobre o asfalto (%d de %d trechos)" % [bad, Terra.seg_a.size()])
 	for q in [0, 4, 8, 11]:
 		var t: Dictionary = Terra.towns[q]
-		await go(Vector3(t.pos.x + 10.5, 0.4, t.pos.y + 10.5))
+		await go(Vector3(t.pos.x + 9.0, t.y + 0.4, t.pos.y + 9.0))
 		await wait(1.0)
-		ok(pl.is_on_floor() and absf(pl.global_position.y) < 1.0, "%s: em pé na calçada (y %.2f)" % [t.nome, pl.global_position.y])
+		ok(pl.is_on_floor() and absf(pl.global_position.y - t.y) < 1.0, "%s: em pé na calçada (y %.2f)" % [t.nome, pl.global_position.y])
 		var ok_c := await until(func() -> bool: return G.traffic.cars.size() >= 4 and G.pop.count(Npc.R.CIV) >= 6, 25.0)
 		ok(ok_c, "%s: %d carros e %d pedestres" % [t.nome, G.traffic.cars.size(), G.pop.count(Npc.R.CIV)])
 
@@ -1040,6 +1046,7 @@ func t_estrada() -> void: ## dirige da capital até outra cidade pela ponte e pe
 		low = minf(low, v.global_position.y - ry)
 		if not G.world.is_loaded(v.global_position): gap += 1
 		immortal()
+		if f % 1200 == 0: print("   %3d s  ponto %d/%d  %s  %.0f km/h" % [f / 60, i, rt.size(), v.global_position.round(), v.speed_kmh()])
 		await get_tree().physics_frame
 	pl.set_physics_process(true)
 	var d := Vector2(v.global_position.x, v.global_position.z).distance_to(dst)
@@ -1409,3 +1416,166 @@ func t_n1() -> void: ## direção: câmera, rolagem da carroceria, derrapagem e 
 			pl.cam_mode = 0
 		for a: String in ["move_left", "handbrake", "move_forward"]: Input.action_release(a)
 		pl.exit_vehicle(true)
+
+## fotos livres: --ver=nome:x,z,alt:x,z,alt:hora[:abertura]|...  (altura acima do chão local)
+func t_ver() -> void:
+	G.police.suspended = true
+	var spec := ""
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--ver="): spec = a.substr(6)
+	pl.visible = false
+	G.hud.visible = false
+	var c: Camera3D = null
+	for q in spec.split("|"):
+		var s := q.split(":")
+		var pt := func(t: String) -> Vector3:
+			var f := t.split_floats(",")
+			return Vector3(f[0], maxf(maxf(MapData.height(f[0], f[1]), Terra.town_y(Vector2(f[0], f[1]))), -1.4) + f[2], f[1])
+		var p: Vector3 = pt.call(s[1])
+		var l: Vector3 = pt.call(s[2])
+		G.sky.hour = s[3].to_float()
+		pl.place(Vector3(p.x, maxf(MapData.height(p.x, p.z), Terra.town_y(Vector2(p.x, p.z))) + 0.6, p.z), 0.0)
+		G.main.world.focus = p
+		G.main.world.force_load(p)
+		if c == null: c = _cam(p, l)
+		c.look_at_from_position(p, l)
+		c.fov = s[4].to_float() if s.size() > 4 else 60.0
+		await loaded()
+		await wait(0.8)
+		await shot(s[0])
+	pl.visible = true
+	G.hud.visible = true
+
+## custo de gerar e montar chunks de cada tipo de lugar
+func t_custo() -> void:
+	G.traffic.enabled = false
+	G.pop.enabled = false
+	var sets := {}
+	for k: Vector2i in Terra.tcell:
+		var q: int = Terra.tcell[k]
+		var n: String = MapData.D_NAMES[mini(MapData.district(Vector2(k) * 120.0), 7)]
+		if not sets.has(n): sets[n] = []
+		if sets[n].size() < 14 and hash(k) % 5 == 0: sets[n].append(k)
+	sets["capital"] = []
+	for x in range(-7, 8, 2): for z in range(-7, 8, 3): sets.capital.append(Vector2i(x, z))
+	sets["favela"] = []
+	for x in range(-18, -14): for z in range(86, 92): if Terra.biome(x * 120.0, z * 120.0) == Terra.B.FAVELA: sets.favela.append(Vector2i(x, z))
+	sets["estrada"] = Terra.own.keys().slice(0, 4000, 150)
+	sets["mata"] = []
+	for x in range(-60, 60, 7): for z in range(-40, 40, 9): if Terra.biome(x * 120.0, z * 120.0) == Terra.B.MATA: sets.mata.append(Vector2i(x, z))
+	for n: String in sets:
+		var t0 := 0
+		var worst := 0
+		var mt := 0
+		var mw := 0
+		var steps := 0
+		var tot := {box = 0, bits = 0, cyl = 0, props = 0, kits = 0, glows = 0, cols = 0, tris = 0}
+		for k: Vector2i in sets[n]:
+			var a := Time.get_ticks_usec()
+			var cd := ChunkData.new(k.x, k.y).build()
+			var d := Time.get_ticks_usec() - a
+			t0 += d
+			worst = maxi(worst, d)
+			tot.box += cd.boxes.size() / 20
+			tot.bits += cd.bits.size() / 20
+			tot.cyl += cd.cyls.size() / 20
+			tot.cols += cd.cols.size()
+			for q: String in cd.props: tot.props += cd.props[q].size() / 16
+			for q: String in cd.glows: tot.glows += cd.glows[q].size() / 16
+			for z in cd.kits: for q: String in z: tot.kits += z[q].size() / 16
+			if cd.ground: tot.tris += cd.ground.ix.size() / 3
+			var c := Chunk.new()
+			c.setup(cd)
+			G.world.add_child(c)
+			while true:
+				a = Time.get_ticks_usec()
+				var e := c.step()
+				d = Time.get_ticks_usec() - a
+				mt += d
+				mw = maxi(mw, d)
+				steps += 1
+				if e: break
+			c.queue_free()
+			await get_tree().process_frame
+		var m := maxi(sets[n].size(), 1)
+		for q: String in tot: tot[q] /= m
+		print("   %-20s %3d chunks  gera %.1f ms (pior %.1f)  monta %.2f ms em %d etapas (pior %.2f)  %s" % [n, sets[n].size(), t0 / 1000.0 / m, worst / 1000.0, mt / 1000.0 / m, steps / m, mw / 1000.0, tot])
+
+## pontos fixos do jogo (missões, segredos, lojas, vagas) livres de paredes e com chão embaixo
+func t_pontos() -> void:
+	G.police.suspended = true
+	G.traffic.enabled = false
+	G.pop.enabled = false
+	var pts := {}
+	for m: Dictionary in Missions.INFO: pts["missão " + m.id] = m.pos
+	pts["furgão"] = Vector3(-96, 0.1, 605.6)
+	pts["entrega"] = Vector3(-606, 0.05, 240)
+	pts["início"] = Main.START
+	for i in Secrets.FLAMINGOS.size(): pts["flamingo %d" % i] = G.secret_sys._h(Secrets.FLAMINGOS[i])
+	for e: Array in Places.LIST:
+		pts["loja " + e[1]] = G.places.pos[e[1]]
+		pts["vaga " + e[1]] = G.places.road[e[1]][0]
+	var only := ""
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--so="): only = a.substr(5)
+	var sh := CapsuleShape3D.new()
+	sh.radius = 0.36
+	sh.height = 1.7
+	var car := BoxShape3D.new()
+	car.size = Vector3(1.9, 1.3, 4.6)
+	var bad := []
+	var part := 0
+	var parts := 1
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--parte="): part = a.substr(8).split("/")[0].to_int(); parts = a.substr(8).split("/")[1].to_int()
+	var n := 0
+	for k: String in pts:
+		n += 1
+		if only != "" and not k.contains(only): continue
+		if n % parts != part: continue
+		var p: Vector3 = pts[k]
+		G.world.focus = p
+		G.world.force_load(p)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.collision_mask = 1
+		q.shape = car if k.begins_with("vaga") or k == "furgão" else sh
+		q.transform = Transform3D(Basis(Vector3.UP, G.places.road[k.substr(5)][1] if k.begins_with("vaga") else (PI * 0.5 if k == "furgão" else 0.0)), p + Vector3(0, 1.1, 0))
+		var hit := pl.get_world_3d().direct_space_state.intersect_shape(q, 4)
+		if not hit.is_empty():
+			var c: Object = hit[0].collider
+			var d := ""
+			if c is Chunk:
+				var t := PhysicsServer3D.body_get_shape_transform(c.body, hit[0].shape)
+				d = "%s %s" % [t.origin, PhysicsServer3D.shape_get_data(PhysicsServer3D.body_get_shape(c.body, hit[0].shape))]
+			else: d = str(c)
+			bad.append(k)
+			print("   bloqueado: %s em %s por %s" % [k, p, d])
+		var r := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.0, p + Vector3.DOWN * 3.0, 1)
+		var g := pl.get_world_3d().direct_space_state.intersect_ray(r)
+		if g.is_empty() or absf(g.position.y - p.y) > 0.6:
+			bad.append(k)
+			print("   sem chão: %s em %s (%s)" % [k, p, g.get("position", "nada")])
+		if n % 40 == 0: await get_tree().process_frame
+	ok(bad.is_empty(), "%d pontos fixos acessíveis %s" % [pts.size(), bad])
+
+## lista o que existe em volta de um ponto: --em=x,z[,raio]
+func t_sonda() -> void:
+	var f: PackedFloat64Array = []
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--em="): f = a.substr(5).split_floats(",")
+	var p := Vector3(f[0], maxf(MapData.height(f[0], f[1]), MapData.road_y(Vector2(f[0], f[1]))) + 1.0, f[1])
+	G.world.focus = p
+	G.world.force_load(p)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	print("   relevo %.2f  estrada %s  bioma %d  lugar %s" % [MapData.height(p.x, p.z), Terra.road_at(Vector2(p.x, p.z)), Terra.biome(p.x, p.z), MapData.place(Vector2(p.x, p.z))])
+	var q := PhysicsShapeQueryParameters3D.new()
+	var s := SphereShape3D.new()
+	s.radius = f[2] if f.size() > 2 else 6.0
+	q.shape = s
+	q.transform.origin = p
+	q.collision_mask = 1
+	for h in pl.get_world_3d().direct_space_state.intersect_shape(q, 32):
+		if h.collider is Chunk:
+			var t := PhysicsServer3D.body_get_shape_transform(h.collider.body, h.shape)
+			var d: Variant = PhysicsServer3D.shape_get_data(PhysicsServer3D.body_get_shape(h.collider.body, h.shape))
+			print("   chunk %s forma %s giro %.2f %s" % [h.collider.key, t.origin, t.basis.get_euler().y, "relevo" if d is Dictionary and d.has("faces") else d])
+		else: print("   ", h.collider)

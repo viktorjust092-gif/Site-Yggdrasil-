@@ -82,15 +82,13 @@ func _spawn_civ() -> void:
 		if ad.is_empty(): continue
 		var b := ad[rng.randi() % ad.size()]
 		if MapData.hw_edge.has(Vector2i(a, b)): continue
-		var e := MapData.edge_pts(a, b)
+		var s := 1.0 if rng.randf() < 0.5 else -1.0
+		var e := MapData.walk_pts(a, b, s)
 		var i := rng.randi() % (e.size() - 1)
-		var q := e[i].lerp(e[i + 1], rng.randf_range(0.15, 0.85))
+		var q := e[i].lerp(e[i + 1], rng.randf_range(0.05, 0.95))
 		var d := q.distance_to(c)
 		if d < 22.0 or d > vmax + 15.0 or not G.world.is_loaded(Vector3(q.x, 0, q.y)): continue
-		var s := 1.0 if rng.randf() < 0.5 else -1.0
-		var dv := (e[i + 1] - e[i]).normalized()
-		q += Vector2(-dv.y, dv.x) * s * 9.3
-		var p3 := Vector3(q.x, 0.1, q.y)
+		var p3 := Vector3(q.x, Terra.town_y(q) + 0.1, q.y)
 		if not G.traffic.hidden_spot(p3, 70.0): continue
 		var n := take(Npc.R.CIV, p3)
 		if n:

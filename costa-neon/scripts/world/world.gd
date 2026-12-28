@@ -18,11 +18,6 @@ var far_want := Vector2.ZERO
 var mask: Image                 ## chunks montados, 32x32 toroidal
 var mask_tex: ImageTexture
 var mask_dirty := false
-var sky_sets: Array = []        ## prontos na thread: [[chunks], buffer]
-var sky_ix := {}                ## Vector2i -> [MultiMesh, buffer, início, qtd]
-var sky_hidden := {}
-var sky_task := -1
-var sky_done := false
 var _scan := 0.0
 
 signal chunk_ready(c: Chunk)
@@ -40,7 +35,6 @@ func _ready() -> void:
 		far.append(mi)
 	_far_gen(Vector2.ZERO)
 	_far_apply()
-	sky_task = WorkerThreadPool.add_task(_gen_skyline, false, "skyline")
 
 func radius() -> int: return G.opt.radius
 
@@ -49,10 +43,6 @@ func key_of(p: Vector3) -> Vector2i:
 
 func _process(dt: float) -> void:
 	ocean.global_position = Vector3(snappedf(focus.x, 4.0), MapData.WATER_Y, snappedf(focus.z, 4.0))
-	_make_skyline()
-	if sky_task >= 0 and WorkerThreadPool.is_task_completed(sky_task):
-		WorkerThreadPool.wait_for_task_completion(sky_task)
-		sky_task = -1
 	if far_task >= 0:
 		if WorkerThreadPool.is_task_completed(far_task):
 			WorkerThreadPool.wait_for_task_completion(far_task)
@@ -97,17 +87,20 @@ func _gen(cd: ChunkData) -> void:
 	done.append(cd)
 	mutex.unlock()
 
-## no máximo uma etapa de montagem e uma remoção por frame
+## monta por etapas até gastar a fatia de tempo do quadro; no máximo uma remoção por quadro
+const FATIA := 1800 ## µs
 func _pump() -> void:
 	if not building.is_empty():
+		var t0 := Time.get_ticks_usec()
 		var c := building[0]
-		if c.step():
-			building.pop_front()
-			_sky_hide(c.key, true)
-			if c.has_ground: _mask(c.key, true)
-			chunk_ready.emit(c)
-			_update_set()
-		return
+		while true:
+			if c.step():
+				building.pop_front()
+				if c.has_ground: _mask(c.key, true)
+				chunk_ready.emit(c)
+				_update_set()
+				return
+			if Time.get_ticks_usec() - t0 > FATIA: return
 	mutex.lock()
 	var cd: ChunkData = done.pop_front() if not done.is_empty() else null
 	mutex.unlock()
@@ -129,7 +122,6 @@ func _pump() -> void:
 		if d.x * d.x + d.y * d.y > r * r + r:
 			chunks[k].queue_free()
 			chunks.erase(k)
-			_sky_hide(k, false)
 			_mask(k, false)
 			chunk_gone.emit(k)
 			break
@@ -145,7 +137,7 @@ func all_loaded() -> bool:
 		for z in range(-r, r + 1):
 			var k := center + Vector2i(x, z)
 			if _want(k) and not chunks.has(k): return false
-	return sky_done
+	return true
 
 ## carrega tudo imediatamente ao redor de p (tela de carregamento / teleporte)
 func force_load(p: Vector3) -> void:
@@ -155,89 +147,32 @@ func force_load(p: Vector3) -> void:
 		for z in range(-1, 2):
 			var k := center + Vector2i(x, z)
 			if chunks.has(k) or absi(k.x) > MapData.HX or absi(k.y) > MapData.HZ: continue
-			if pending.has(k): continue
 			var c := Chunk.new()
-			c.setup(ChunkData.new(k.x, k.y).build())
+			c.setup(_take(k) if pending.has(k) else ChunkData.new(k.x, k.y).build())
 			chunks[k] = c
 			add_child(c)
 			while not c.step(): pass
-			_sky_hide(k, true)
 			if c.has_ground: _mask(k, true)
 			chunk_ready.emit(c)
 	while not building.is_empty():
 		if building[0].step():
 			var c: Chunk = building.pop_front()
-			_sky_hide(c.key, true)
 			if c.has_ground: _mask(c.key, true)
 			chunk_ready.emit(c)
 
-# ---------------------------------------------------------------- skyline
-func _gen_skyline() -> void:
-	var sets: Array = [[]]
-	for x in range(-8, 9):
-		for z in range(-8, 9): sets[0].append(Vector2i(x, z))
-	for t in Terra.towns.size(): sets.append([])
-	for k: Vector2i in Terra.tcell: sets[Terra.tcell[k] + 1].append(k)
-	var air := []
-	for x in range(-32, -18): for z in range(0, 3): air.append(Vector2i(x, z))
-	sets.append(air)
-	for l: Array in sets:
-		var buf := PackedFloat32Array()
-		var ix := {}
-		for k: Vector2i in l:
-			var cd := ChunkData.new(k.x, k.y)
-			cd.buildings_only = true
-			cd.build()
-			if cd.big.is_empty(): continue
-			ix[k] = [buf.size() / 20, cd.big.size() / 20]
-			buf.append_array(cd.big)
-		mutex.lock()
-		sky_sets.append([ix, buf])
-		mutex.unlock()
-
-## um MultiMesh por cidade, para o frustum descartar as que não aparecem
-func _make_skyline() -> void:
+## espera a thread que já está gerando o chunk k e fica com o resultado
+func _take(k: Vector2i) -> ChunkData:
+	WorkerThreadPool.wait_for_task_completion(pending[k])
+	pending.erase(k)
+	var out: ChunkData = null
 	mutex.lock()
-	var q: Variant = sky_sets.pop_front() if not sky_sets.is_empty() else null
+	for i in done.size():
+		if done[i].cx == k.x and done[i].cz == k.y:
+			out = done[i]
+			done.remove_at(i)
+			break
 	mutex.unlock()
-	if q == null or q[1].is_empty(): return
-	var buf: PackedFloat32Array = q[1]
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.use_custom_data = true
-	mm.mesh = Props.mesh.box
-	mm.instance_count = buf.size() / 20
-	mm.buffer = buf
-	var lo := Vector3(1e9, -5, 1e9)
-	var hi := Vector3(-1e9, 180, -1e9)
-	for i in range(0, buf.size(), 20):
-		lo.x = minf(lo.x, buf[i + 3] - 40.0); lo.z = minf(lo.z, buf[i + 11] - 40.0)
-		hi.x = maxf(hi.x, buf[i + 3] + 40.0); hi.z = maxf(hi.z, buf[i + 11] + 40.0)
-	# instância na origem com AABB próprio
-	mm.custom_aabb = AABB(lo, hi - lo)
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 6500.0
-	add_child(mi)
-	for k: Vector2i in q[0]: sky_ix[k] = [mm, buf, q[0][k][0], q[0][k][1]]
-	sky_done = true
-	for k: Vector2i in chunks:
-		if not building.has(chunks[k]): _sky_hide(k, true)
-
-func _sky_hide(k: Vector2i, hide_it: bool) -> void:
-	if not sky_ix.has(k) or sky_hidden.get(k, false) == hide_it: return
-	sky_hidden[k] = hide_it
-	var r: Array = sky_ix[k]
-	var mm: MultiMesh = r[0]
-	var buf: PackedFloat32Array = r[1]
-	for i in range(r[2], r[2] + r[3]):
-		var b: int = i * 20
-		if hide_it: mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(buf[b + 3], -50, buf[b + 11])))
-		else: mm.set_instance_transform(i, Transform3D(
-				Vector3(buf[b], buf[b + 4], buf[b + 8]), Vector3(buf[b + 1], buf[b + 5], buf[b + 9]),
-				Vector3(buf[b + 2], buf[b + 6], buf[b + 10]), Vector3(buf[b + 3], buf[b + 7], buf[b + 11])))
+	return out
 
 func _mask(k: Vector2i, on: bool) -> void:
 	mask.set_pixel(k.x & 31, k.y & 31, Color(1.0 if on else 0.0, 0, 0))
@@ -328,7 +263,6 @@ func _far_apply() -> void:
 	far_out = []
 
 func _exit_tree() -> void:
-	if sky_task >= 0: WorkerThreadPool.wait_for_task_completion(sky_task)
 	if far_task >= 0: WorkerThreadPool.wait_for_task_completion(far_task)
 	for k: Vector2i in pending: WorkerThreadPool.wait_for_task_completion(pending[k])
 

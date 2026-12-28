@@ -16,6 +16,7 @@ const HILL_H := 66.0
 const LIGHT_HOUSE := Vector2(905, -905)
 const N := 7
 
+enum K { MAIN, MID, CORNER, RING, HIGH }      ## cruzamento principal, boca de rua secundária, esquina secundária, orla, rodovia
 enum D { MAR, PRAIA, ORLA, CENTRO, PORTO, JARDIM, MORRO, PARQUE, CAMPO, MATA, SERRA, SERTAO, AEROPORTO }
 const D_NAMES: Array[String] = ["Mar Aberto", "Praia do Flamingo", "Orla Flamingo", "Centro Prisma", "Porto Ferrugem", "Jardim Tucano", "Morro do Sussurro", "Parque das Garças"]
 
@@ -23,7 +24,11 @@ static var ring_pts := PackedVector2Array()   ## avenida costeira, passo ~12 m, 
 static var ring_n := PackedVector2Array()     ## normal para fora
 static var nodes := PackedVector2Array()      ## grafo viário
 static var adj: Array[PackedInt32Array] = []  ## vizinhos
-static var node_ix := {}                      ## Vector2i -> índice (só cruzamentos da malha)
+static var node_ix := {}                      ## Vector2i -> índice (só cruzamentos principais, que têm semáforo)
+static var kind := PackedByteArray()          ## K de cada nó
+static var flat := {}                         ## Vector2i -> true: quadras planas inteiras, com ruas secundárias nas divisas
+static var half_ix := {}                      ## coordenadas em meia quadra -> nó das ruas secundárias
+static var grid := {}                         ## célula de 120 m -> nós, para busca rápida
 static var ring_edge := {}                    ## Vector2i(a,b) -> polilinha
 static var hw_edge := {}
 static var ring_nodes := PackedInt32Array()
@@ -69,17 +74,16 @@ static func init() -> void:
 		node_ix[c] = nodes.size()
 		nodes.append(Vector2(c) * CH)
 		adj.append(PackedInt32Array())
-	for v: Vector2i in node_ix:
-		for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
-			if node_ix.has(v + d): _link(node_ix[v], node_ix[v + d])
+	for v: Vector2i in node_ix: if _flat(v): flat[v] = true
+	kind.resize(nodes.size())
+	_streets()
 	var on_ring := []
 	for v: Vector2i in node_ix:
 		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			if arm(v.x, v.y, d) == 2:
 				var p := ring_hit(v, d)
 				var id := nodes.size()
-				nodes.append(p)
-				adj.append(PackedInt32Array())
+				_node(p, K.RING)
 				_link(node_ix[v], id)
 				on_ring.append([ring_index(p), id])
 	on_ring.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -100,7 +104,11 @@ static func init() -> void:
 		rev.reverse()
 		ring_edge[Vector2i(b[1], a[1])] = rev
 	_highways()
-	for k in nodes.size(): astar.add_point(k, nodes[k])
+	for k in nodes.size():
+		astar.add_point(k, nodes[k], 1.5 if kind[k] == K.CORNER else 1.0)
+		var c := Vector2i(roundi(nodes[k].x / CH), roundi(nodes[k].y / CH))
+		if not grid.has(c): grid[c] = PackedInt32Array()
+		grid[c].append(k)
 	for k in nodes.size():
 		for m in adj[k]:
 			if m > k: astar.connect_points(k, m)
@@ -118,9 +126,7 @@ static func _highways() -> void:
 		var last := pts.size() - 1
 		for k: Array in [[h.a, pts[0]], [h.b, pts[last]]]:
 			if not id.has(k[0]):
-				id[k[0]] = nodes.size()
-				nodes.append(Vector2(k[1].x, k[1].z))
-				adj.append(PackedInt32Array())
+				id[k[0]] = _node(Vector2(k[1].x, k[1].z), K.HIGH)
 		var n := maxi(roundi(last / 10.0), 1)
 		var a: int = id[h.a]
 		for q in n:
@@ -128,9 +134,7 @@ static func _highways() -> void:
 			var i1 := (q + 1) * last / n
 			var b: int = id[h.b]
 			if q < n - 1:
-				b = nodes.size()
-				nodes.append(Vector2(pts[i1].x, pts[i1].z))
-				adj.append(PackedInt32Array())
+				b = _node(Vector2(pts[i1].x, pts[i1].z), K.HIGH)
 			var pl := PackedVector2Array([nodes[a]])
 			for k in range(i0 + (0 if nodes[a].distance_to(Vector2(pts[i0].x, pts[i0].z)) > 5.0 else 1), i1): pl.append(Vector2(pts[k].x, pts[k].z))
 			pl.append(nodes[b])
@@ -142,6 +146,49 @@ static func _highways() -> void:
 			hw_edge[Vector2i(a, b)] = true
 			hw_edge[Vector2i(b, a)] = true
 			a = b
+
+static func _node(p: Vector2, k: K) -> int:
+	nodes.append(p)
+	adj.append(PackedInt32Array())
+	kind.append(k)
+	return nodes.size() - 1
+
+## quadra inteira no plano, longe da orla e do morro
+static func _flat(v: Vector2i) -> bool:
+	if absi(v.x) > N or absi(v.y) > N: return true
+	var o := Vector2(v) * CH
+	if o.distance_to(HILL) <= HILL_R + 86.0: return false
+	for a: float in [-60.0, 60.0]:
+		for b: float in [-60.0, 60.0]: if ring_s(o + Vector2(a, b)) > -12.0: return false
+	return true
+
+## rua secundária na divisa entre a quadra v e a vizinha v + d
+static func sec(v: Vector2i, d: Vector2i) -> bool: return flat.has(v) and flat.has(v + d)
+
+## malha principal (120 m) mais ruas secundárias nas divisas das quadras (chaves em meia quadra)
+static func _streets() -> void:
+	var deg := {}
+	var axes: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1)]
+	for v: Vector2i in flat:
+		for d in axes:
+			if not flat.has(v + d): continue
+			var m := v * 2 + d
+			var p := Vector2i(d.y, d.x)
+			deg[m + p] = deg.get(m + p, 0) + 1
+			deg[m - p] = deg.get(m - p, 0) + 1
+	for c: Vector2i in deg: if deg[c] >= 2: half_ix[c] = _node(Vector2(c) * CH * 0.5, K.CORNER)
+	for v: Vector2i in node_ix:
+		for d in axes:
+			if not node_ix.has(v + d): continue
+			var m := v * 2 + d
+			var p := Vector2i(d.y, d.x)
+			if sec(v, d) and (half_ix.has(m + p) or half_ix.has(m - p)):
+				var id := _node(Vector2(m) * CH * 0.5, K.MID)
+				half_ix[m] = id
+				_link(node_ix[v], id)
+				_link(id, node_ix[v + d])
+				for c: Vector2i in [m + p, m - p]: if half_ix.has(c): _link(id, half_ix[c])
+			else: _link(node_ix[v], node_ix[v + d])
 
 static func _link(a: int, b: int) -> void:
 	adj[a].append(b)
@@ -217,7 +264,7 @@ static func height(x: float, z: float) -> float:
 ## altura do asfalto (0 nas cidades), com pontes e rodovias
 static func road_y(p: Vector2) -> float:
 	var r := Terra.road_at(p)
-	return r.y if r.x < 9.0 else 0.0
+	return r.y if r.x < 9.0 else Terra.town_y(p)
 
 static func place(p: Vector2) -> String:
 	if in_cap(p) and Terra.road_at(p).x > 9.0: return D_NAMES[district(p)]
@@ -257,10 +304,46 @@ static func edge_pts(a: int, b: int) -> PackedVector2Array:
 	return PackedVector2Array([nodes[a], nodes[b]])
 
 static func nearest_node(p: Vector2) -> int:
-	return astar.get_closest_point(p)
+	var c := Vector2i(roundi(p.x / CH), roundi(p.y / CH))
+	var best := -1
+	var bd := 1e12
+	for r in 9:
+		if best >= 0 and bd < (r - 0.5) * (r - 0.5) * CH * CH: break
+		for x in range(-r, r + 1):
+			for z in range(-r, r + 1):
+				if maxi(absi(x), absi(z)) != r: continue
+				var l: Variant = grid.get(c + Vector2i(x, z))
+				if l == null: continue
+				for k: int in l:
+					var d := nodes[k].distance_squared_to(p)
+					if d < bd:
+						bd = d
+						best = k
+	return best if best >= 0 else astar.get_closest_point(p)
 
-static func is_ring_node(n: int) -> bool:
-	return n >= node_ix.size()
+static func tem_semaforo(n: int) -> bool: return kind[n] == K.MAIN and adj[n].size() >= 3
+
+## recuo da faixa de carros antes do cruzamento n, vindo de m
+static func trim(n: int, m: int) -> float:
+	match kind[n]:
+		K.MID: return 9.5 if kind[m] == K.CORNER else 6.0
+		K.CORNER: return 4.8
+	return 10.5
+
+## calçada do lado side (-1 ou 1) da aresta a->b, de esquina a esquina
+static func walk_pts(a: int, b: int, side: float) -> PackedVector2Array:
+	var e := edge_pts(a, b)
+	var n := e.size()
+	var small := kind[a] == K.CORNER or kind[b] == K.CORNER
+	var off := 4.6 if small else 9.3
+	var o := PackedVector2Array()
+	for i in n:
+		var d := (e[mini(i + 1, n - 1)] - e[maxi(i - 1, 0)]).normalized()
+		var p := e[i]
+		if i == 0: p += d * (4.6 if kind[a] == K.CORNER or (kind[a] == K.MID and not small) else 9.3)
+		elif i == n - 1: p -= d * (4.6 if kind[b] == K.CORNER or (kind[b] == K.MID and not small) else 9.3)
+		o.append(p + Vector2(-d.y, d.x) * side * off)
+	return o
 
 ## rota pelas ruas como polilinha
 static func route(from: Vector2, to: Vector2) -> PackedVector2Array:
@@ -313,7 +396,7 @@ static func map_image(c := Vector2.ZERO, span := 3000.0, size := 500) -> Image:
 		for b in adj[a]:
 			if b < a and lim.has_point(nodes[b]): continue
 			var e := edge_pts(a, b)
-			var w := 4 if hw_edge.has(Vector2i(a, b)) else 3
+			var w := 4 if hw_edge.has(Vector2i(a, b)) else (2 if kind[a] == K.CORNER or kind[b] == K.CORNER else 3)
 			for k in e.size() - 1:
 				var p0 := (e[k] - o) / m
 				var p1 := (e[k + 1] - o) / m

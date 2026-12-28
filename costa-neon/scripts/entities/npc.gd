@@ -100,15 +100,7 @@ func set_walk(a: int, b: int, s: float) -> void:
 	node_a = a
 	node_b = b
 	side = s
-	path = PackedVector2Array()
-	var e := MapData.edge_pts(a, b)
-	var n := e.size()
-	for i in n:
-		var d := (e[mini(i + 1, n - 1)] - e[maxi(i - 1, 0)]).normalized()
-		var p := e[i]
-		if i == 0: p += d * 9.2
-		elif i == n - 1: p -= d * 9.2
-		path.append(p + Vector2(-d.y, d.x) * side * 9.3)
+	path = MapData.walk_pts(a, b, s)
 	path_i = 1
 
 func _next_walk() -> void:
@@ -230,7 +222,7 @@ func _walk(dt: float) -> void:
 		return
 	var d := to.normalized()
 	p += d * speed * dt
-	global_position = Vector3(p.x, (MapData.height(p.x, p.y) if beach else 0.10), p.y)
+	global_position = Vector3(p.x, (MapData.height(p.x, p.y) if beach else Terra.town_y(p) + 0.10), p.y)
 	_face(Vector3(d.x, 0, d.y), dt * 6.0)
 	vis.pose(dt, "move", speed)
 

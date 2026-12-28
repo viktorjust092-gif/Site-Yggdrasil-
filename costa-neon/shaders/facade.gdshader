@@ -1,7 +1,8 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
 // Caixas/cilindros unitários em MultiMesh. INSTANCE_CUSTOM: x modo, y semente, z estilo, w emissão
-// modos: 0 parede com janelas, 1 liso, 2 neon, 3 cortina de vidro, 4 metal corrugado, 5 loja, 6 água de piscina, 7 letreiro
+// modos: 0 parede com janelas, 1 liso, 2 neon, 3 cortina de vidro, 4 metal corrugado, 5 loja, 6 água de piscina, 7 letreiro, 9 gramado de campo
+// no modo 0, w >= 1 traz a face da rua, a célula da porta e as células cegas do térreo (Casas.furos)
 // Perto da câmera cada janela tem vão recuado e um cômodo 3D atrás do vidro (interseção raio-caixa, sem geometria extra).
 #include "common.gdshaderinc"
 #include "detail.gdshaderinc"
@@ -15,11 +16,13 @@ varying vec3 wp;
 varying vec3 wn;
 varying vec3 wt;
 varying float roof;
+varying flat float face;
 void vertex() {
 	vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 	cu = INSTANCE_CUSTOM;
 	vec3 an = abs(NORMAL);
 	roof = step(0.6, an.y);
+	face = NORMAL.x > 0.5 ? 0.0 : (NORMAL.x < -0.5 ? 1.0 : (NORMAL.z > 0.5 ? 2.0 : 3.0));
 	float w = UV2.x > 0.5 ? 3.1416 * s.x : (an.x > 0.5 ? s.z : s.x);
 	fsize = roof > 0.5 ? s.xz : vec2(w, s.y);
 	muv = roof > 0.5 ? (VERTEX.xz + 0.5) * s.xz : vec2(UV.x * w, (VERTEX.y + 0.5) * s.y);
@@ -126,6 +129,13 @@ void fragment() {
 		rough = 0.08;
 		em = vec3(0.02, 0.5, 0.6) * g_night * 0.9 + sky_grad(reflect(-v, wn)) * 0.15;
 		wall = 0.0;
+	} else if (md == 9) {
+		// faixas de corte e barro onde se joga mais
+		vec2 c = abs(muv / fsize - 0.5);
+		float worn = smoothstep(0.30, 0.0, min(length(c * vec2(1.4, 1.0)), abs(c.y - 0.42) + c.x * 1.2)) * smoothstep(0.35, 0.65, n);
+		col = base * (0.85 + 0.30 * step(0.5, fract(muv.y / 9.0))) * (0.75 + 0.5 * n);
+		col = mix(col, vec3(0.34, 0.20, 0.10), worn * 0.7);
+		lay = D_TERRA; ns = 0.8; rough = 0.95;
 	} else if (roof > 0.5) {
 		col = md == 4 ? base : mix(base * 0.55, vec3(0.42, 0.41, 0.40), 0.55) * (0.8 + 0.35 * n);
 	} else if (md == 4) {
@@ -162,6 +172,7 @@ void fragment() {
 	} else {
 		// janelas
 		float st = cu.z;
+		float furo = 0.0;
 		vec2 cell = md == 3 ? vec2(1.9, 3.4) : (md == 5 ? vec2(4.2, fsize.y) : vec2(2.6 + st * 1.6, 3.2));
 		vec2 cnt = max(floor(fsize / cell), vec2(1.0));
 		vec2 cs = fsize / cnt;
@@ -177,6 +188,15 @@ void fragment() {
 		float win = e1.x * e1.y * e2.x * e2.y;
 		float cover = (hi.x - lo.x) * (hi.y - lo.y);
 		win = mix(win, cover, far);
+		if (md == 0 && cu.w > 0.5) {
+			float q0 = cu.w - 1.0;
+			if (abs(mod(q0, 4.0) - face) < 0.5 && id.y < 0.5) {
+				float cega = step(abs(id.x - mod(floor(q0 / 4.0), 8.0)), 0.5);
+				cega = max(cega, mod(floor(floor(q0 / 32.0) / exp2(id.x)), 2.0));
+				win *= 1.0 - cega;
+				furo = cega;
+			}
+		}
 		float h = hash2(id + cu.y * 173.0);
 		float lit_p = md == 5 ? 0.9 : (md == 3 ? 0.34 : 0.42);
 		float lit = mix(step(1.0 - lit_p, h), lit_p, far);
@@ -250,7 +270,7 @@ void fragment() {
 		col = mix(col, base * 1.12 + 0.04, band * (1.0 - reveal));
 		col *= 1.0 - smoothstep(0.5, 0.85, grime) * 0.22;
 		// escorrido abaixo do peitoril
-		if (md == 0) { col *= 1.0 - 0.20 * smoothstep(lo.y - 0.20, lo.y, f.y) * step(f.y, lo.y) * step(lo.x, f.x) * step(f.x, hi.x) * smoothstep(0.35, 0.7, grime) * (1.0 - far); }
+		if (md == 0) { col *= 1.0 - 0.20 * smoothstep(lo.y - 0.20, lo.y, f.y) * step(f.y, lo.y) * step(lo.x, f.x) * step(f.x, hi.x) * smoothstep(0.35, 0.7, grime) * (1.0 - far) * (1.0 - furo); }
 		vec3 fc = md == 3 ? base * 0.35 : mix(vec3(0.62), vec3(0.06, 0.06, 0.07), step(0.5, fract(hs * 5.0)));
 		vec3 glass = md == 3 ? base * 0.16 : vec3(0.02, 0.028, 0.036);
 		glass = mix(glass, fc, frame);

@@ -46,7 +46,8 @@ var places: Node
 var fx: Node
 var life: Node
 var lens: Node
-var near
+var near: Node
+var field: Node
 var light_pool: Node
 var hud: Node
 var menu: Node

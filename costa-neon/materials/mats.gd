@@ -6,7 +6,7 @@ static var m := {}
 static var sky_mat: ShaderMaterial
 static var det_n: TextureLayered ## 20 mapas de normais (tools/bake_detail.py)
 static var det_h: TextureLayered ## tom e cavidade das mesmas superfícies
-const DETAIL := ["facade", "foliage", "car", "ground", "road", "prop", "far", "human"]
+const DETAIL := ["facade", "foliage", "car", "ground", "road", "prop", "far", "human", "kit"]
 static var _ready := false
 
 static func _noise(size: int, freq: float, type: FastNoiseLite.NoiseType, oct: int, normal := false, strength := 4.0, ramp: Gradient = null) -> NoiseTexture2D:
@@ -45,6 +45,7 @@ static func init() -> void:
 	m.water = _sh("water", {wave_n = tex.water_n, noise_tex = tex.macro, shore_tex = tex.shore})
 	m.facade = _sh("facade", {noise_tex = tex.macro, sign_tex = load("res://assets/signs.png")})
 	m.prop = _sh("prop", {})
+	m.kit = _sh("kit", {})
 	m.animal = _sh("animal", {})
 	m.bird = _sh("bird", {})
 	m.foliage = _sh("foliage", {})

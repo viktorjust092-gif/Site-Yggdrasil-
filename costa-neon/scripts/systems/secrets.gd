@@ -3,7 +3,7 @@ extends Node3D
 ## Segredos: clareira alienígena com disco voador e raio experimental, Leviatã, rampas, grafites e flamingos dourados.
 
 const HILL := MapData.HILL
-const FLAMINGOS := [Vector2(480, -110), Vector2(-20, 34), Vector2(906, 470), Vector2(-486, 500), Vector2(-850, 100), Vector2(1052, -210), Vector2(250, 1010), Vector2(-338, 700), Vector2(604, 604), Vector2(-700, -700), Vector2(130, -840), Vector2(884, -930)]
+const FLAMINGOS := [Vector2(480, -110), Vector2(-55.4, 33), Vector2(906, 470), Vector2(-486, 500), Vector2(-850, 100), Vector2(1052, -210), Vector2(250, 1010), Vector2(-304.6, 694), Vector2(604, 604), Vector2(-700, -700), Vector2(130, -840), Vector2(884, -930)]
 const GRAF := [[Vector3(131.2, 2.2, 260), "O MAR LEMBRA"], [Vector3(-228, 2.2, 611), "ELES VOLTAM ÀS 21H"], [Vector3(611, 2.2, -260), "NÃO NADE À NOITE"], [Vector3(-611, 2.2, 370), "TUCANO SABE"], [Vector3(371, 2.2, -131), "OLHE PRO MORRO"], [Vector3(-131, 2.2, -371), "O FAROL PISCA 3X"]]
 
 var ufo: Node3D
@@ -31,7 +31,10 @@ func _ready() -> void:
 	_build_monster()
 	_build_collect()
 
-func _h(p: Vector2) -> Vector3: return Vector3(p.x, MapData.height(p.x, p.y), p.y)
+func _h(p: Vector2) -> Vector3:
+	var y := MapData.height(p.x, p.y)
+	if absf(p.x) < 360.0 and absf(p.y - 1024.0) < 31.0: y = maxf(y, 0.15) # plataforma do cais
+	return Vector3(p.x, y, p.y)
 
 func found(id: String, title: String, sub: String, money: int) -> bool:
 	if G.secrets.has(id): return false

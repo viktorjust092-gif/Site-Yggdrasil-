@@ -8,12 +8,14 @@ const C := 25.0
 const OX := -20000.0
 const OZ := -12800.0
 const AIR := Rect2(-4300, 100, 2000, 520)      ## aeroporto
-const BIO: Array[String] = ["Mar Aberto", "Praia", "Campos", "Mata Atlântida", "Serra", "Sertão Vermelho", "Lavouras", "Cidade"]
-enum B { MAR, AREIA, CAMPO, MATA, ROCHA, DESERTO, LAVOURA, URBANO }
+const BIO: Array[String] = ["Mar Aberto", "Praia", "Campos", "Mata Atlântida", "Serra", "Sertão Vermelho", "Lavouras", "Cidade", "Comunidade"]
+enum B { MAR, AREIA, CAMPO, MATA, ROCHA, DESERTO, LAVOURA, URBANO, FAVELA }
 
 static var raw := PackedByteArray()
-static var towns: Array = []               ## {nome,i,j,r,st}
+static var towns: Array = []               ## {nome,i,j,r,st,y,pos,n}
 static var tcell := {}                     ## Vector2i -> índice da cidade
+static var trank := {}                     ## Vector2i -> 0 no centro da cidade, 1 na quadra mais afastada
+static var airs: Array = []                ## pistas {nome, r: Rect2, y, t}; a 0 é o aeroporto internacional
 static var exits := {}                     ## Vector4i(nó, direção) -> true
 static var exit_list: Array = []
 static var hw: Array = []                  ## {a,b,p:PackedVector3Array}
@@ -36,11 +38,22 @@ static func init() -> void:
 	towns = j.towns
 	for q in towns.size():
 		var t: Dictionary = towns[q]
-		t.i = int(t.i); t.j = int(t.j); t.r = int(t.r); t.st = int(t.st)
+		t.i = int(t.i); t.j = int(t.j); t.r = int(t.r); t.st = int(t.st); t.y = float(t.y)
 		t.pos = Vector2(t.i, t.j) * 120.0
-		for a in range(-t.r, t.r + 1):
-			for b in range(-t.r, t.r + 1):
-				if a * a + b * b <= t.r * t.r + 1: tcell[Vector2i(t.i + a, t.j + b)] = q
+		var ce := Vector2i(t.i, t.j)
+		var cs: Array[Vector2i] = []
+		var c: Array = t.c
+		for k in range(0, c.size(), 2): cs.append(Vector2i(int(c[k]), int(c[k + 1])))
+		cs.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			var u := (a - ce).length_squared()
+			var v := (b - ce).length_squared()
+			return u < v or (u == v and (a.x < b.x or (a.x == b.x and a.y < b.y))))
+		t.n = cs.size()
+		for k in cs.size():
+			tcell[cs[k]] = q
+			trank[cs[k]] = float(k) / cs.size()
+		t.erase("c")
+	for q: Array in j.airs: airs.append({nome = q[0], r = Rect2(q[1], q[2], q[3], q[4]), t = int(q[5]), y = float(q[6])})
 	exit_list = j.exits
 	for e: Dictionary in exit_list:
 		if e.node: exits[Vector4i(int(e.node[0]), int(e.node[1]), int(e.node[2]), int(e.node[3]))] = true
@@ -94,7 +107,10 @@ static func base_h(x: float, z: float) -> float:
 	var v := f.y - j
 	var k := j * W + i
 	var h := lerpf(lerpf(_s16(k), _s16(k + 1), u), lerpf(_s16(k + W), _s16(k + W + 1), u), v) / 40.0
-	if h > 0.5: h += noise.get_noise_2d(x, z) * (minf(h / 20.0, 1.0) * 5.0 + minf(h / 300.0, 1.0) * 16.0)
+	if h > 0.5:
+		var m := k + W * H * 3
+		var nm := lerpf(lerpf(raw[m] >> 4, raw[m + 1] >> 4, u), lerpf(raw[m + W] >> 4, raw[m + W + 1] >> 4, u), v) / 15.0
+		if nm > 0.0: h += noise.get_noise_2d(x, z) * (minf(h / 20.0, 1.0) * 5.0 + minf(h / 300.0, 1.0) * 16.0) * nm
 	return h
 
 static func height(x: float, z: float) -> float:
@@ -133,10 +149,21 @@ static func shore(x: float, z: float) -> float:
 static func biome(x: float, z: float) -> int:
 	var i := clampi(int((x - OX) / C), 0, W - 1)
 	var j := clampi(int((z - OZ) / C), 0, H - 1)
-	return raw[W * H * 3 + j * W + i]
+	return raw[W * H * 3 + j * W + i] & 15
 
 static func town_at(p: Vector2) -> int:
 	return tcell.get(Vector2i(roundi(p.x / 120.0), roundi(p.y / 120.0)), -1)
+
+## altura do chão das cidades (0 fora delas)
+static func town_y(p: Vector2) -> float:
+	var q := town_at(p)
+	return towns[q].y if q >= 0 else 0.0
+
+## índice da pista ou aeroporto que contém p, ou -1
+static func air_at(p: Vector2, m := 0.0) -> int:
+	for q in airs.size():
+		if airs[q].r.grow(m).has_point(p): return q
+	return -1
 
 static func nearest_town(p: Vector2) -> Dictionary:
 	var best: Dictionary = towns[0]
@@ -145,21 +172,24 @@ static func nearest_town(p: Vector2) -> Dictionary:
 	return best
 
 static func district(p: Vector2) -> MapData.D:
-	var q := town_at(p)
+	var c := Vector2i(roundi(p.x / 120.0), roundi(p.y / 120.0))
+	var q: int = tcell.get(c, -1)
 	if q >= 0:
 		var t: Dictionary = towns[q]
-		var d: float = p.distance_to(t.pos) / (t.r * 120.0)
-		if t.st == MapData.D.CENTRO: return MapData.D.CENTRO if d < 0.55 else MapData.D.JARDIM
-		if d < 0.3 and t.r >= 4: return MapData.D.CENTRO
-		if fmod(absf(floorf(p.x / 120.0) * 7.0 + floorf(p.y / 120.0) * 3.0), 9.0) < 1.0: return MapData.D.PARQUE
-		return t.st if d < 0.72 else MapData.D.JARDIM
-	if AIR.has_point(p): return MapData.D.AEROPORTO
+		var k: float = trank[c]
+		if k > 0.02 and hash(c * 31 + Vector2i(7, 3)) % 15 == 0: return MapData.D.PARQUE
+		if t.n >= 48 and k < (0.30 if t.st == MapData.D.CENTRO else 0.13): return MapData.D.CENTRO
+		if t.st == MapData.D.ORLA and shore(p.x, p.y) > -430.0: return MapData.D.ORLA
+		if t.st == MapData.D.PORTO and shore(p.x, p.y) > -480.0: return MapData.D.PORTO
+		return MapData.D.JARDIM
+	if air_at(p) >= 0: return MapData.D.AEROPORTO
 	match biome(p.x, p.y):
 		B.MAR: return MapData.D.MAR
 		B.AREIA: return MapData.D.PRAIA if shore(p.x, p.y) < 4.0 else MapData.D.MAR
 		B.MATA: return MapData.D.MATA
 		B.ROCHA: return MapData.D.SERRA
 		B.DESERTO: return MapData.D.SERTAO
+		B.FAVELA: return MapData.D.MORRO
 	return MapData.D.CAMPO
 
 static func region(p: Vector2) -> String:
@@ -172,7 +202,8 @@ static func region(p: Vector2) -> String:
 static func place(p: Vector2) -> String:
 	var q := town_at(p)
 	if q >= 0: return towns[q].nome
-	if AIR.has_point(p): return "Aeroporto Internacional"
+	var ar := air_at(p)
+	if ar >= 0: return airs[ar].nome
 	var r := road_at(p)
 	if r.x < 9.0: return ("Ponte" if seg_bridge[int(r.w)] else "Rodovia") + "  •  " + region(p)
 	var b := biome(p.x, p.y)

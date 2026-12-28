@@ -354,7 +354,7 @@ func _surface(dt: float) -> void:
 	_surf_t = 0.22
 	var p := Vector2(global_position.x, global_position.z)
 	surf = 0
-	if Terra.road_at(p).x < 9.5 or Terra.AIR.has_point(p): return
+	if Terra.road_at(p).x < 9.5 or Terra.air_at(p) >= 0: return
 	var s := MapData.ring_s(p)
 	if s < 16.0 and p.distance_to(MapData.HILL) > MapData.HILL_R: return
 	if global_position.y > MapData.height(p.x, p.y) + 1.2: return # píer, rampa, viaduto

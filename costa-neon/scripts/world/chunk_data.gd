@@ -13,10 +13,13 @@ var cx: int
 var cz: int
 var o: Vector2               ## centro do chunk no mundo
 var rng := RandomNumberGenerator.new()
-var boxes := PackedFloat32Array()
+var yo := 0.0                ## cota do chão da cidade
+var boxes := PackedFloat32Array()    ## volumes: valem até o chunk sair
+var bits := PackedFloat32Array()     ## peças finas: muros, frisos, lajes de sacada
 var cyls := PackedFloat32Array()
-var big := PackedFloat32Array()      ## subconjunto p/ skyline distante
+var lod := PackedFloat32Array()      ## só para tools/bake_city.gd: volumes que aparecem de longe
 var props := {}                      ## nome -> buffer (12 xf + 4 custom)
+var kits: Array[Dictionary] = [{}, {}, {}, {}] ## por quadrante: peça 3D de perto -> buffer (12 xf + 4 cor), ver Near
 var glows := {}                      ## nome -> buffer (12 xf + 4 cor)
 var cols: Array = []                 ## [centro, tamanho, yaw, tipo]  tipo 0 caixa, 1 cilindro
 var ground: MB
@@ -24,6 +27,7 @@ var road: MB
 var faces := PackedVector3Array()    ## colisão trimesh (relevo)
 var flat_city := false
 var node := false
+var se := {}                         ## Vector2i -> há rua secundária nessa divisa
 var parking: Array = []              ## [pos, yaw]
 var buildings_only := false
 var hw_near := false
@@ -35,21 +39,23 @@ func _init(x: int, z: int) -> void:
 	rng.seed = hash(Vector2i(x * 7919, z * 104729))
 
 func build() -> ChunkData:
+	var key := Vector2i(cx, cz)
 	node = MapData.node_ok(cx, cz)
-	hw_near = Terra.near.has(Vector2i(cx, cz))
+	hw_near = Terra.near.has(key)
+	flat_city = MapData.flat.has(key)
+	yo = Terra.town_y(o)
+	ground = MB.new()
+	road = MB.new()
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]: se[d] = MapData.sec(key, d)
 	if not MapData.in_cap(o):
-		flat_city = node
 		if node: _lots()
 		if buildings_only:
-			if Terra.AIR.grow(60.0).has_point(o):
-				road = MB.new()
-				Wild._airport(self)
+			if not node: Wild.volumes(self)
 			return self
-		ground = MB.new()
-		road = MB.new()
 		if node:
 			_slabs()
 			_roads()
+			_side_streets()
 		else: Wild.build(self)
 		if hw_near: Wild.highway(self)
 		return self
@@ -61,14 +67,16 @@ func build() -> ChunkData:
 			smax = maxf(smax, s)
 			smin = minf(smin, s)
 	var hd := o.distance_to(MapData.HILL)
-	flat_city = node and smax < -12.0 and hd > MapData.HILL_R + 86.0
 	if smin < 12.0 and hd > 120.0: _lots()
+	if hd < MapData.HILL_R + 60.0:
+		rng.seed = hash(Vector2i(cx * 31 + 5, cz * 17 - 9))
+		Casas.morro(self)
 	if buildings_only: return self
-	ground = MB.new()
-	road = MB.new()
 	if flat_city: _slabs()
 	elif smin < 260.0: _terrain(smin, hd)
-	if node: _roads()
+	if node:
+		_roads()
+		_side_streets()
 	if smax > -40.0 and smin < 40.0: _ring_road()
 	if hd < MapData.HILL_R + 60.0: _hill_props()
 	if smax > 14.0 and smin < 120.0: _beach_props()
@@ -86,20 +94,43 @@ func _push16(d: Dictionary, k: String, t: Transform3D, c: Color) -> void:
 	d[k].append_array([b.x.x, b.y.x, b.z.x, t.origin.x, b.x.y, b.y.y, b.z.y, t.origin.y, b.x.z, b.y.z, b.z.z, t.origin.z, c.r, c.g, c.b, c.a])
 
 ## caixa de fachada; pos = centro da base
-func box(p: Vector3, s: Vector3, c: Color, mode: int, solid := false, yaw := 0.0, style := 0.5, extra := 0.0) -> void:
+func box(p: Vector3, s: Vector3, c: Color, mode: int, solid := false, yaw := 0.0, style := 0.5, extra := 0.0, sd := -1.0) -> void:
 	var t := Transform3D(Basis(Vector3.UP, yaw).scaled_local(s), p + Vector3(0, s.y * 0.5, 0))
-	var cu := Color(mode, rng.randf(), style, extra)
-	_push(boxes, t, c, cu)
-	if s.y > 7.5 and s.x > 5.0 and s.z > 5.0 and mode != 2: _push(big, t, c, cu)
+	var cu := Color(mode, sd if sd >= 0.0 else rng.randf(), style, extra)
+	var fino := mode != 2 and mode != 7 and minf(s.x, minf(s.y, s.z)) < 0.95 and s.x * s.y * s.z < 26.0 and maxf(s.y, 0.0) < 9.0
+	_push(bits if fino else boxes, t, c, cu)
+	if buildings_only and s.y > 2.3 and s.x > 3.6 and s.z > 3.6 and mode in [0, 1, 3, 4, 5]: lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, mode])
 	if solid: cols.append([t.origin, s, yaw, 0])
+
+## telhado: roof duas águas (cumeeira em X), roof4 quatro águas, roof1 uma água caindo para +Z
+func roof(kind: String, p: Vector3, yaw: float, s: Vector3, c: Color) -> void:
+	_push16(props, kind, Transform3D(Basis(Vector3.UP, yaw).scaled_local(s), p), Color(c.r, c.g, c.b, 1.0))
+	if buildings_only and kind != "roof1": lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, 10 if kind == "roof" else 11])
+
+## peça 3D que só existe perto da câmera
+func kit(k: String, p: Vector3, yaw: float, s: Vector3, c: Color) -> void:
+	if buildings_only: return
+	_push16(kits[(1 if p.x > o.x else 0) + (2 if p.z > o.y else 0)], k, Transform3D(Basis(Vector3.UP, yaw).scaled_local(s), p), c)
+
+## calçamento de v0 a v1 no referencial de fachada (ver Casas)
+func calco(fc: Vector2, g: Vector2, u: float, v0: float, v1: float, w: float) -> void:
+	if buildings_only: return
+	var t := Vector2(-g.y, g.x)
+	var a := fc + t * (u - w * 0.5) - g * v0
+	var b := fc + t * (u + w * 0.5) - g * v1
+	_rect(minf(a.x, b.x), minf(a.y, b.y), maxf(a.x, b.x), maxf(a.y, b.y), (MapData.SLAB if flat_city else 0.0) + 0.014, Color(0, 0, 1, 0))
 
 func cyl(p: Vector3, r: float, h: float, c: Color, mode: int, solid := false, style := 0.5, extra := 0.0) -> void:
 	var t := Transform3D(Basis.from_scale(Vector3(r * 2, h, r * 2)), p + Vector3(0, h * 0.5, 0))
 	_push(cyls, t, c, Color(mode, rng.randf(), style, extra))
+	if buildings_only and h > 4.0 and r > 2.0 and mode != 2: lod.append_array([p.x, p.y, p.z, r * 1.8, h, r * 1.8, 0.0, c.r, c.g, c.b, mode])
 	if solid: cols.append([t.origin, Vector3(r * 2, h, r * 2), 0.0, 1])
 
 func prop(k: String, p: Vector3, yaw := 0.0, sc := 1.0, custom := Color.BLACK) -> void:
 	if custom == Color.BLACK: custom = Color(rng.randf(), 0, 0, 0)
+	if Kit.ALCANCE.has(k):
+		kit(k, p, yaw, Vector3.ONE * sc, TROPIC[int(custom.r * 7.99)])
+		return
 	_push16(props, k, Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3.ONE * sc), p), custom)
 
 func glow(k: String, p: Vector3, s: Vector3, c: Color) -> void:
@@ -136,7 +167,10 @@ func fits(x: float, z: float, w: float, d: float) -> bool:
 func _lots() -> void:
 	for qx: int in [-1, 1]:
 		for qz: int in [-1, 1]:
-			var c := Vector2(qx, qz) * 35.0
+			var far := Vector2(1.0 if se[Vector2i(qx, 0)] else 0.0, 1.0 if se[Vector2i(0, qz)] else 0.0)
+			var e := Vector2(54.4, 54.4) * far + (Vector2(60, 60) if flat_city else Vector2(59.4, 59.4)) * (Vector2.ONE - far)
+			var hs := (e - Vector2(10.6, 10.6)) * 0.5
+			var c := Vector2(qx, qz) * (e + Vector2(10.6, 10.6)) * 0.5
 			var p := o + c
 			var s := MapData.ring_s(p)
 			if s > 30.0 or p.distance_to(MapData.HILL) < MapData.HILL_R: continue
@@ -145,15 +179,20 @@ func _lots() -> void:
 			if s > -115.0 and not MapData.node_ok(cx, cz):
 				f = Vector2(signf(p.x), 0) if absf(p.x) > absf(p.y) else Vector2(0, signf(p.y))
 				f = Vector2(f.x if f.x != 0 else float(-qx), f.y if f.y != 0 else float(-qz))
+			if Terra.trank.get(Vector2i(cx, cz), 1.0) == 0.0 and qx < 0 and qz < 0:
+				Casas.igreja(self, c, f * (Vector2(1, 0) if (cx + cz) % 2 == 0 else Vector2(0, 1)), hs)
+				continue
 			match MapData.district(p):
-				MapData.D.CENTRO: _lot_centro(c, f)
-				MapData.D.ORLA: _lot_orla(c, f)
+				MapData.D.CENTRO: _lot_centro(c, f, hs)
+				MapData.D.ORLA: _lot_orla(c, f, hs)
 				MapData.D.PORTO: _lot_porto(c, f)
-				MapData.D.PARQUE: _lot_parque(c)
-				_: _lot_jardim(c, f)
+				MapData.D.PARQUE:
+					if flat_city and qx * qz > 0 and not MapData.in_cap(o): Casas.campo(self, c, hs)
+					else: _lot_parque(c)
+				_: Casas.quadra(self, c, f, hs, far)
 
 func _w(x: float, z: float, y := 0.0) -> Vector3:
-	return Vector3(o.x + x, y, o.y + z)
+	return Vector3(o.x + x, yo + y, o.y + z)
 
 func _pick(a: Array[Color]) -> Color:
 	var c := a[rng.randi() % a.size()]
@@ -176,10 +215,10 @@ func _storefront(x: float, z: float, w: float, d: float, f: Vector2, c: Color) -
 	if rng.randf() < 0.75: neon_sign(_w(x + rng.randf_range(-0.15, 0.15) * w, z + f.y * (d * 0.5 + 0.9), 5.1), sw, 1.7, false, Vector2(0, f.y))
 	if rng.randf() < 0.75: neon_sign(_w(x + f.x * (w * 0.5 + 0.9), z + rng.randf_range(-0.15, 0.15) * d, 5.1), sw, 1.7, true, Vector2(f.x, 0))
 
-func _lot_centro(c: Vector2, f: Vector2) -> void:
+func _lot_centro(c: Vector2, f: Vector2, hs: Vector2) -> void:
 	for k in 3:
 		var t := -18.0 + k * 18.0
-		if fits(c.x + f.x * 23.4, c.y + t, 1, 1): prop("bush", _w(c.x + f.x * 23.4, c.y + t, 0.1), t, 0.9)
+		if fits(c.x + f.x * (hs.x - 0.6), c.y + t, 1, 1): prop("bush", _w(c.x + f.x * (hs.x - 0.6), c.y + t, 0.1), t, 0.9)
 	var near := 1.0 - clampf((o + c).distance_to(Vector2(60, 0)) / 520.0, 0.0, 1.0)
 	var r := rng.randf()
 	if r < 0.42:
@@ -221,13 +260,12 @@ func _lot_centro(c: Vector2, f: Vector2) -> void:
 		cyl(_w(c.x, c.y, 4.3 + h), 14.3, 0.6, nc, 2, false, 0.5, 1.0)
 	else:
 		var n := 2 if r < 0.85 else 1
-		var z0 := -24.0
 		for k in 2:
 			for q in n:
-				var w := 22.0
-				var d := 48.0 / n - 2.0
-				var x := c.x + (-12.0 if k == 0 else 12.0)
-				var z := c.y + z0 + (q + 0.5) * 48.0 / n
+				var w := hs.x - 2.2
+				var d := hs.y * 2.0 / n - 2.2
+				var x := c.x + (-0.5 if k == 0 else 0.5) * hs.x
+				var z := c.y - hs.y + (q + 0.5) * hs.y * 2.0 / n
 				if not fits(x, z, w, d): continue
 				var h := floorf(rng.randf_range(3, 9)) * 3.2
 				var col := _pick(TOWER if rng.randf() < 0.4 else TROPIC)
@@ -240,11 +278,11 @@ func _lot_centro(c: Vector2, f: Vector2) -> void:
 					box(_w(x - 3, z + f.y * (d * 0.5 - 1.5), 4.9 + h), Vector3(0.25, 2.4, 0.25), Color(0.2, 0.2, 0.22), 1)
 					box(_w(x + 3, z + f.y * (d * 0.5 - 1.5), 4.9 + h), Vector3(0.25, 2.4, 0.25), Color(0.2, 0.2, 0.22), 1)
 
-func _lot_orla(c: Vector2, f: Vector2) -> void:
+func _lot_orla(c: Vector2, f: Vector2, hs: Vector2) -> void:
 	# hotel art-déco pastel com marquises, torre de canto arredondada e tubos de neon
 	var w := rng.randf_range(22, 30)
 	var d := rng.randf_range(22, 30)
-	var cc := c + f * Vector2(24 - w * 0.5 - 1.0, 24 - d * 0.5 - 1.0)
+	var cc := c + f * (hs - Vector2(w, d) * 0.5 - Vector2.ONE)
 	if not fits(cc.x, cc.y, w + 2, d + 2):
 		cc = c - f * 6.0
 		w = 18; d = 18
@@ -281,12 +319,12 @@ func _lot_orla(c: Vector2, f: Vector2) -> void:
 		neon_sign(_w(cc.x + f.x * (w * 0.5 + 1.1), cc.y - f.y * d * 0.36, 6.5), 1.9, minf(h, 13.0), true, Vector2(f.x, 0))
 	_roof_kit(cc.x, cc.y, w, d, 4.9 + h, col)
 	# piscina e palmeiras no quintal
-	var b := c - f * 16.0
+	var b := c - f * (hs - Vector2(7.2, 6.0))
 	if fits(b.x, b.y, 13, 13):
 		box(_w(b.x, b.y, 0.05), Vector3(13, 0.22, 10), trim, 1)
 		box(_w(b.x, b.y, 0.10), Vector3(10.5, 0.22, 7), Color.WHITE, 6)
 	for k in 15:
-		var p := c + Vector2(rng.randf_range(-23, 23), rng.randf_range(-23, 23))
+		var p := c + Vector2(rng.randf_range(-21, 21), rng.randf_range(-21, 21))
 		var dc := (p - cc).abs()
 		if (dc.x < w * 0.5 + 2.0 and dc.y < d * 0.5 + 2.0) or (absf(p.x - b.x) < 7.5 and absf(p.y - b.y) < 6.0): continue
 		if not fits(p.x, p.y, 2, 2): continue
@@ -296,38 +334,6 @@ func _lot_orla(c: Vector2, f: Vector2) -> void:
 	# canteiros com sebe junto à fachada
 	for k in 6:
 		prop("bush", _w(cc.x + f.x * (w * 0.5 + 1.4), cc.y - d * 0.4 + k * d * 0.16, 0.1), rng.randf() * TAU, 0.8)
-
-func _lot_jardim(c: Vector2, f: Vector2) -> void:
-	for a: float in [-12.0, 12.0]:
-		for b: float in [-12.0, 12.0]:
-			var x := c.x + a
-			var z := c.y + b
-			if not fits(x, z, 22, 22):
-				if fits(x, z, 4, 4): tree(_w(x, z))
-				continue
-			var r := rng.randf()
-			if r < 0.16:
-				for k in 4: tree(_w(x + rng.randf_range(-8, 8), z + rng.randf_range(-8, 8)))
-				continue
-			var w := rng.randf_range(10, 14)
-			var d := rng.randf_range(9, 12)
-			var col := _pick(TROPIC if rng.randf() < 0.6 else PASTEL)
-			var two := rng.randf() < 0.45
-			var h := 6.6 if two else 3.6
-			box(_w(x, z, 0.1), Vector3(w, h, d), col, 0, false, 0.0, 0.25)
-			cols.append([_w(x, z, h * 0.5), Vector3(w, h, d), 0.0, 0])
-			if r < 0.62:
-				_push16(props, "roof", Transform3D(Basis.from_scale(Vector3(w, 2.6, d)), _w(x, z, h + 0.1)), Color(1, 0, 0, 0))
-			else: # casa moderna
-				box(_w(x, z, h + 0.1), Vector3(w + 1.8, 0.35, d + 1.8), Color("f6f1e6"), 1)
-				if two: box(_w(x + f.x * (w * 0.5 + 1.6), z, 3.2), Vector3(3.2, 0.25, d * 0.7), Color("f6f1e6"), 1)
-			box(_w(x, z + f.y * (d * 0.5 + 0.05), 0.1), Vector3(1.3, 2.3, 0.2), Color(0.25, 0.14, 0.08), 1)
-			if rng.randf() < 0.3 and d < 11:
-				box(_w(x + 0.5, z - f.y * 8.6, 0.04), Vector3(7, 0.16, 4.2), Color("f6f1e6"), 1)
-				box(_w(x + 0.5, z - f.y * 8.6, 0.09), Vector3(6, 0.16, 3.2), Color.WHITE, 6)
-			for k in 2: prop("bush", _w(x + rng.randf_range(-9, 9), z + f.y * (d * 0.5 + 1.4), 0.1), rng.randf() * TAU, rng.randf_range(0.8, 1.4))
-			if rng.randf() < 0.6: palm(_w(x - f.x * 9.5, z + rng.randf_range(-9, 9), 0.1), 0.85)
-			else: tree(_w(x - f.x * 9.5, z + rng.randf_range(-9, 9), 0.1), 0.8)
 
 func _lot_porto(c: Vector2, f: Vector2) -> void:
 	var r := rng.randf()
@@ -362,7 +368,7 @@ func _lot_porto(c: Vector2, f: Vector2) -> void:
 
 func _lot_parque(c: Vector2) -> void:
 	for k in 13:
-		var p := c + Vector2(rng.randf_range(-22, 22), rng.randf_range(-22, 22))
+		var p := c + Vector2(rng.randf_range(-20, 20), rng.randf_range(-20, 20))
 		if p.distance_to(c) < 8.0: continue
 		if rng.randf() < 0.35: palm(_w(p.x, p.y, 0.1))
 		else: tree(_w(p.x, p.y, 0.1), 1.15)
@@ -393,14 +399,24 @@ func _slabs() -> void:
 	var hw := MapData.ROAD_HW
 	for qx: int in [-1, 1]:
 		for qz: int in [-1, 1]:
+			var sx: bool = se[Vector2i(qx, 0)]
+			var sz: bool = se[Vector2i(0, qz)]
+			var lx := 54.5 if sx else 60.0          # fim do lote
+			var lz := 54.5 if sz else 60.0
+			var ex := 56.5 if sx else 60.0          # fim da calçada
+			var ez := 56.5 if sz else 60.0
 			var it := Color(0, 1, 0, 0) if MapData.district(o + Vector2(qx, qz) * 35.0) == MapData.D.PARQUE else _interior()
-			_rect(minf(qx * 10.6, qx * 60.0), minf(qz * 10.6, qz * 60.0), maxf(qx * 10.6, qx * 60.0), maxf(qz * 10.6, qz * 60.0), y, it)
-			_rect(minf(qx * hw, qx * 10.6), minf(qz * hw, qz * 60.0), maxf(qx * hw, qx * 10.6), maxf(qz * hw, qz * 60.0), y, con)
-			_rect(minf(qx * 10.6, qx * 60.0), minf(qz * hw, qz * 10.6), maxf(qx * 10.6, qx * 60.0), maxf(qz * hw, qz * 10.6), y, con)
-			ground.col = Color(0, 0, 1, 0)
-			ground.quad(_w(qx * hw, qz * hw, 0), _w(qx * hw, qz * 60, 0), _w(qx * hw, qz * 60, y), _w(qx * hw, qz * hw, y), Vector3(-qx, 0, 0))
-			ground.quad(_w(qx * hw, qz * hw, 0), _w(qx * 60, qz * hw, 0), _w(qx * 60, qz * hw, y), _w(qx * hw, qz * hw, y), Vector3(0, 0, -qz))
-			cols.append([_w(qx * 33.5, qz * 33.5, y * 0.5 - 0.5), Vector3(53, y + 1.0, 53), 0.0, 0])
+			_qrect(qx, qz, 10.6, 10.6, lx, lz, y, it)
+			_qrect(qx, qz, hw, hw, 10.6, ez, y, con)
+			_qrect(qx, qz, 10.6, hw, ex, 10.6, y, con)
+			if sx: _qrect(qx, qz, lx, 10.6, ex, ez, y, con)
+			if sz: _qrect(qx, qz, 10.6, lz, lx, ez, y, con)
+			ground.col = con
+			_curb(Vector2(qx * hw, qz * hw), Vector2(qx * hw, qz * ez), Vector3(-qx, 0, 0), y)
+			_curb(Vector2(qx * hw, qz * hw), Vector2(qx * ex, qz * hw), Vector3(0, 0, -qz), y)
+			if sx or not MapData.flat.has(Vector2i(cx + qx, cz)): _curb(Vector2(qx * ex, qz * hw), Vector2(qx * ex, qz * ez), Vector3(qx, 0, 0), y, 0.0 if sx else -0.7)
+			if sz or not MapData.flat.has(Vector2i(cx, cz + qz)): _curb(Vector2(qx * hw, qz * ez), Vector2(qx * ex, qz * ez), Vector3(0, 0, qz), y, 0.0 if sz else -0.7)
+			cols.append([_w(qx * (hw + ex) * 0.5, qz * (hw + ez) * 0.5, y * 0.5 - 0.5), Vector3(ex - hw, y + 1.0, ez - hw), 0.0, 0])
 	cols.append([_w(0, 0, -0.5), Vector3(120, 1, 120), 0.0, 0])
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		if MapData.arm(cx, cz, d) == 0:
@@ -410,6 +426,13 @@ func _slabs() -> void:
 			var r := Rect2(a - s, Vector2.ZERO).expand(b + s)
 			r = r.expand(a + s)
 			_rect(r.position.x, r.position.y, r.end.x, r.end.y, y, Color(0, 1, 0, 0))
+
+func _qrect(qx: int, qz: int, x0: float, z0: float, x1: float, z1: float, y: float, w: Color) -> void:
+	_rect(minf(qx * x0, qx * x1), minf(qz * z0, qz * z1), maxf(qx * x0, qx * x1), maxf(qz * z0, qz * z1), y, w)
+
+## face vertical do meio-fio entre a e b
+func _curb(a: Vector2, b: Vector2, nn: Vector3, y: float, y0 := 0.0) -> void:
+	ground.quad(_w(a.x, a.y, y0), _w(b.x, b.y, y0), _w(b.x, b.y, y), _w(a.x, a.y, y), nn)
 
 func _gw(p: Vector2) -> Color:
 	var s := MapData.ring_s(p)
@@ -476,6 +499,7 @@ func _road_strip(p0: Vector2, p1: Vector2, d: Vector2, a0: float, a1: float, c0:
 	var up := Vector3.UP
 	var i := road.v.size()
 	road.u2 = Vector2(c0, ub)
+	y += yo
 	road.vert(Vector3(p0.x - l0.x * w0, y, p0.y - l0.y * w0), up, Vector2(-w0, a0))
 	road.vert(Vector3(p0.x + l0.x * w0, y, p0.y + l0.y * w0), up, Vector2(w0, a0))
 	road.u2 = Vector2(c1, ub)
@@ -514,18 +538,20 @@ func _roads() -> void:
 		_arm_props(fd, ln, arm)
 	if arms >= 3: _signals()
 
-func _lamp(p: Vector2, to_road: Vector2, y := 0.0) -> void:
+func _lamp(p: Vector2, to_road: Vector2, y := 0.0, kind := "lamp") -> void:
 	var yaw := atan2(-to_road.x, -to_road.y)
 	var pos := Vector3(p.x, y, p.y)
-	prop("lamp", pos, yaw)
-	var h := pos + Vector3(to_road.x * 2.4, 7.3, to_road.y * 2.4)
-	glow("beam", h, Vector3(3.3, 7.2, 3.3), Color(1.0, 0.72, 0.38, 0.20))
-	glow("pool", Vector3(h.x, y + 0.05, h.z), Vector3(15, 1, 15), Color(1.0, 0.62, 0.28, 0.42))
-	glow("halo", h, Vector3.ONE * 2.6, Color(1.0, 0.74, 0.42, 0.7))
+	prop(kind, pos, yaw)
+	var alt := kind == "lamp"
+	var h := pos + Vector3(to_road.x * (2.4 if alt else 1.7), 7.3 if alt else 6.3, to_road.y * (2.4 if alt else 1.7))
+	var c := Color(1.0, 0.72, 0.38) if alt else Color(1.0, 0.80, 0.56)
+	glow("beam", h, Vector3(3.3, h.y - y - 0.1, 3.3), Color(c.r, c.g, c.b, 0.20))
+	glow("pool", Vector3(h.x, y + 0.05, h.z), Vector3(15, 1, 15) if alt else Vector3(12, 1, 12), Color(1.0, 0.62 if alt else 0.70, 0.28 if alt else 0.42, 0.42))
+	glow("halo", h, Vector3.ONE * (2.6 if alt else 2.1), Color(1.0, c.g + 0.02, c.b + 0.04, 0.7))
 
 func _arm_props(d: Vector2, ln: float, arm: int) -> void:
 	var dist := MapData.district(o + d * 30.0)
-	var y := MapData.SLAB if flat_city else 0.03
+	var y := yo + (MapData.SLAB if flat_city else 0.03)
 	for sg: float in [-1.0, 1.0]:
 		var l := Vector2(-d.y, d.x) * sg
 		var along := 15.0
@@ -550,7 +576,7 @@ func _arm_props(d: Vector2, ln: float, arm: int) -> void:
 			for k in 2:
 				if rng.randf() < 0.45:
 					var p := o + d * (24.0 + k * 18.0) + l * 5.7
-					parking.append([Vector3(p.x, 0, p.y), atan2(-dr.x, -dr.y)])
+					parking.append([Vector3(p.x, yo, p.y), atan2(-dr.x, -dr.y)])
 
 func _signals() -> void:
 	for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
@@ -558,7 +584,82 @@ func _signals() -> void:
 		var right := Vector2(-d.y, d.x)
 		var p := o + d * 8.0 + right * 8.0
 		var tr := -right
-		prop("signal", Vector3(p.x, MapData.SLAB if flat_city else 0.0, p.y), atan2(-tr.x, -tr.y), 1.0, Color(1.0 if d.x != 0 else 0.0, 0.01, 0, 0))
+		prop("signal", Vector3(p.x, yo + (MapData.SLAB if flat_city else 0.0), p.y), atan2(-tr.x, -tr.y), 1.0, Color(1.0 if d.x != 0 else 0.0, 0.01, 0, 0))
+
+## ruas secundárias nas divisas: cada chunk desenha a sua metade (3,5 m), a calçada e os postes de um lado
+func _side_streets() -> void:
+	var ub := _urban(o) * 0.8
+	for d: Vector2i in se:
+		if not se[d]: continue
+		var fd := Vector2(d)
+		var pedra := _pedra(Vector2i(cx, cz) * 2 + d)
+		var ax := Vector2(absi(d.y), absi(d.x))          # sentido da rua
+		var base := o.dot(ax)
+		var side := fd.dot(Vector2(-ax.y, ax.x))         # lado em que este chunk fica em relação ao eixo
+		for sg: float in [-1.0, 1.0]:
+			var canto: bool = se[Vector2i(ax * sg)]
+			var ln := 56.5 if canto else 60.0
+			_half_strip(fd * 60.0 + ax * sg * 7.0, fd * 60.0 + ax * sg * ln, ax, side, base + sg * 7.0, base + sg * ln, 0.0, ln - 7.0, ub, 0.30 if pedra else 0.40)
+			if canto: # quarto do cruzamento entre duas ruas secundárias
+				if d.x != 0 or not se.get(Vector2i(ax * sg), false):
+					var a := fd * 56.5 + ax * sg * 56.5
+					var b := fd * 60.0 + ax * sg * 60.0
+					road.col = Color(0.22 if _pedra(Vector2i(cx, cz) * 2 + d + Vector2i(ax * sg)) else 0.0, 0.35, 1, 0.5)
+					road.u2 = Vector2(0, ub)
+					var i := road.v.size()
+					for q: Vector2 in [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]: road.vert(_w(q.x, q.y), Vector3.UP, Vector2(o.y + q.y, o.x + q.x))
+					road.tri_i(i, i + 1, i + 2)
+					road.tri_i(i, i + 2, i + 3)
+			_side_props(fd, ax * sg, ln)
+
+## bairros calçados de paralelepípedo; m em meia quadra, igual para os dois chunks que dividem a rua
+static func _pedra(m: Vector2i) -> bool:
+	return absi(hash(Vector2i(m.x >> 2, m.y >> 2))) % 5 == 0 and MapData.district(Vector2(m) * 60.0) != MapData.D.CENTRO
+
+func _half_strip(p0: Vector2, p1: Vector2, d: Vector2, side: float, a0: float, a1: float, c0: float, c1: float, ub: float, kind: float) -> void:
+	var l := Vector2(-d.y, d.x)
+	road.col = Color(kind, 0.35, d.x * 0.5 + 0.5, d.y * 0.5 + 0.5)
+	var i := road.v.size()
+	var e := -l * side * 3.5                             # borda do lado do chunk
+	road.u2 = Vector2(c0, ub)
+	road.vert(_w(p0.x + e.x, p0.y + e.y), Vector3.UP, Vector2(-side * 3.5, a0))
+	road.vert(_w(p0.x, p0.y), Vector3.UP, Vector2(0, a0))
+	road.u2 = Vector2(c1, ub)
+	road.vert(_w(p1.x, p1.y), Vector3.UP, Vector2(0, a1))
+	road.vert(_w(p1.x + e.x, p1.y + e.y), Vector3.UP, Vector2(-side * 3.5, a1))
+	road.tri_i(i, i + 1, i + 2)
+	road.tri_i(i, i + 2, i + 3)
+
+## postes com fiação (só no lado +x/+z), árvores pequenas e placa de parada na boca da rua
+func _side_props(fd: Vector2, p: Vector2, ln: float) -> void:
+	var y := yo + MapData.SLAB
+	var jard := MapData.district(o + fd * 35.0 + p * 35.0) in [MapData.D.JARDIM, MapData.D.PARQUE]
+	var pos := fd.x + fd.y > 0.0
+	for along: float in [15.0, 45.0]:
+		var q := o + fd * 56.1 + p * along
+		if pos:
+			_lamp(q, fd, y, "poste")
+			if along < 20.0 and hash(Vector2i(int(q.x), int(q.y))) % 4 == 0: kit("trafo", Vector3(q.x, y, q.y), atan2(p.x, p.y) - PI * 0.5, Vector3.ONE, Color.WHITE)
+	if pos: # vãos de 30 m entre postes: no meio da quadra, sobre a rua principal e na divisa com a quadra seguinte
+		var vaos: Array[float] = [30.0]
+		if p.x + p.y > 0.0:
+			vaos.append(0.0)
+			var viz := Vector2i(cx + int(p.x), cz + int(p.y))
+			if MapData.sec(viz, Vector2i(fd)): vaos.append(60.0)
+		for v in vaos:
+			var q := o + fd * 56.1 + p * v
+			kit("fios", Vector3(q.x, y, q.y), atan2(p.x, p.y), Vector3.ONE, Color(0.03, 0.03, 0.035))
+	for along: float in [23.0, 36.0, 51.0]:
+		if rng.randf() > (0.6 if jard else 0.0): continue
+		var q := o + fd * 55.4 + p * (along + rng.randf_range(-2.0, 2.0))
+		tree(Vector3(q.x, y, q.y), 0.52)
+	# quem sai da rua secundária para na principal (mão direita)
+	if Vector2(-p.y, p.x).dot(fd) > 0.0:
+		var q := o + fd * 56.0 + p * 8.2
+		kit("pare", Vector3(q.x, y, q.y), atan2(p.x, p.y), Vector3.ONE, Color.WHITE)
+	if rng.randf() < 0.3:
+		var q := o + fd * 55.6 + p * rng.randf_range(12.0, 50.0)
+		prop("trash", Vector3(q.x, y, q.y))
 
 func _ring_road() -> void:
 	var cnt := MapData.ring_pts.size()
@@ -604,9 +705,10 @@ func _v3(p: Vector2, y := 0.04) -> Vector3: return Vector3(p.x, y, p.y)
 
 # ---------------------------------------------------------------- natureza
 func _hill_props() -> void:
-	for k in 46:
+	for k in 60:
 		var p := o + Vector2(rng.randf_range(-60, 60), rng.randf_range(-60, 60))
 		var d := p.distance_to(MapData.HILL)
+		if d > 160.0 and absf((p - MapData.HILL).angle_to(Vector2(1, 1))) < 1.8: continue # casas do morro
 		if d > MapData.HILL_R + 8.0 or d < 74.0: continue
 		if absf((p - MapData.HILL).angle_to(Vector2(1, 1))) < 0.16: continue # trilha de acesso (sudeste)
 		var y := MapData.height(p.x, p.y) - 0.15

@@ -160,11 +160,12 @@ func _spawn_car() -> void:
 			if v.global_position.distance_squared_to(p3) < 260.0: ok = false; break
 		if not ok: continue
 		var k := Catalog.traffic_pick(MapData.district(m))
+		if small_street(a, b) and CarMesh.SPECS[k].has("big"): continue
 		var v := take(k, p3, 0.0)
 		if v == null: return
 		v.node_a = a
 		v.node_b = b
-		v.path = _lane(e)
+		v.path = _lane(a, b)
 		# avança até o ponto escolhido
 		var i := 0
 		var bi := 0
@@ -188,26 +189,31 @@ func _spawn_car() -> void:
 		cars.append(v)
 		return
 
+static func small_street(a: int, b: int) -> bool: return MapData.kind[a] == MapData.K.CORNER or MapData.kind[b] == MapData.K.CORNER
+
 ## faixa da direita da aresta, sem o miolo dos cruzamentos
-func _lane(e: PackedVector2Array) -> PackedVector2Array:
+func _lane(a: int, b: int) -> PackedVector2Array:
+	var e := MapData.edge_pts(a, b)
+	var ta := MapData.trim(a, b)
+	var tb := MapData.trim(b, a)
 	var o := PackedVector2Array()
 	var n := e.size()
 	for i in n:
 		var d := (e[mini(i + 1, n - 1)] - e[maxi(i - 1, 0)]).normalized()
 		var r := Vector2(-d.y, d.x) * LANE
 		var p := e[i]
-		if i == 0: p += d * 10.5
-		elif i == n - 1: p -= d * 10.5
-		elif e[0].distance_to(p) < 11.0 or e[n - 1].distance_to(p) < 11.0: continue
+		if i == 0: p += d * ta
+		elif i == n - 1: p -= d * tb
+		elif e[0].distance_to(p) < ta + 0.5 or e[n - 1].distance_to(p) < tb + 0.5: continue
 		o.append(p + r)
 	return o
 
 func _extend(v: Vehicle) -> void:
 	var opts: Array[int] = []
 	for c in MapData.adj[v.node_b]:
-		if c != v.node_a: opts.append(c)
+		if c != v.node_a and not (v.spec.has("big") and MapData.kind[c] == MapData.K.CORNER): opts.append(c)
 	var nx := v.node_a if opts.is_empty() else opts[rng.randi() % opts.size()]
-	var ln := _lane(MapData.edge_pts(v.node_b, nx))
+	var ln := _lane(v.node_b, nx)
 	var p0 := v.path[v.path.size() - 1]
 	var p1 := ln[0]
 	var d0 := (p0 - v.path[v.path.size() - 2]).normalized()
@@ -223,7 +229,7 @@ func _extend(v: Vehicle) -> void:
 
 ## verdade se o semáforo do nó está fechado para a direção
 func red(node: int, dir: Vector2) -> bool:
-	if MapData.is_ring_node(node) or MapData.adj[node].size() < 3: return false
+	if not MapData.tem_semaforo(node): return false
 	return fmod(G.time / 24.0 + (0.5 if absf(dir.x) > absf(dir.y) else 0.0), 1.0) > 0.42
 
 # ---------------------------------------------------------------- laço principal
@@ -286,6 +292,9 @@ func _follow(v: Vehicle, dt: float, think: bool) -> void:
 		var want := v.cruise * (1.7 if v.panic > 0.0 else 1.0) * (1.75 if MapData.hw_edge.has(Vector2i(v.node_a, v.node_b)) else 1.0)
 		var ang := absf(fw.angle_to(to))
 		want *= lerpf(1.0, 0.38, clampf(ang / 0.7, 0.0, 1.0))
+		if small_street(v.node_a, v.node_b): # rua de bairro: devagar, e quase para antes de entrar na principal
+			want = minf(want, 7.5 if v.panic <= 0.0 else 13.0)
+			if v.path_i == v.path.size() - 1 and d < 14.0 and MapData.kind[v.node_b] == MapData.K.MID and v.panic <= 0.0: want = minf(want, 1.6 + d * 0.35)
 		# semáforo: a retenção é o fim da faixa
 		if v.path_i == v.path.size() - 1 and v.panic <= 0.0:
 			var rem: float = d - v.spec.l * 0.5
@@ -325,7 +334,7 @@ func _follow(v: Vehicle, dt: float, think: bool) -> void:
 	p += dir * v.t_speed * dt
 	var rd := Terra.road_at(p)
 	var bs := Basis(Vector3.UP, y)
-	var gy := 0.02
+	var gy := Terra.town_y(p) + 0.02
 	if rd.x < 9.0: # rodovia: altura e inclinação do asfalto
 		gy = rd.y + 0.02
 		var a := Terra.seg_a[int(rd.w)]

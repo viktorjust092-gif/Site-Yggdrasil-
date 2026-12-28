@@ -14,15 +14,14 @@ static func init() -> void:
 	mesh.bush = _bush()
 	mesh.lamp = _lamp()
 	mesh.signal = _signal()
-	mesh.bench = _bench()
-	mesh.trash = _trash()
-	mesh.hydrant = _hydrant()
-	mesh.umbrella = _umbrella()
 	mesh.cone_beam = _cone_beam(16)
 	mesh.quad = _flat_quad()
 	mesh.bquad = _bill_quad()
 	mesh.crane = _crane()
 	mesh.roof = _roof()
+	mesh.roof4 = _roof4()
+	mesh.roof1 = _roof1()
+	mesh.poste = _poste()
 	mesh.rock = _rock()
 	mesh.pine = _pine(8, 4)
 	mesh.pine_lo = _pine(5, 2)
@@ -95,7 +94,6 @@ static func _unit_box() -> ArrayMesh:
 	var b := MB.new()
 	for ax in 3:
 		for sg: float in [-1.0, 1.0]:
-			if ax == 1 and sg < 0.0: continue # face de baixo nunca é vista
 			var nn := Vector3.ZERO; nn[ax] = sg
 			var h := Vector3.RIGHT if ax != 0 else Vector3.BACK
 			var w := Vector3.UP if ax != 1 else Vector3.BACK
@@ -237,45 +235,6 @@ static func _signal() -> ArrayMesh:
 			for x: float in [-0.15, 0.15]: b.ball(Vector3(x, y + 0.32 - k * 0.32, z), Vector3(0.05, 0.12, 0.12), 6, 3)
 	return _p(b)
 
-static func _bench() -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.42, 0.24, 0.12)
-	for k in 3: b.box(Vector3(0, 0.46, -0.16 + k * 0.17), Vector3(1.8, 0.05, 0.14))
-	for k in 2: b.box(Vector3(0, 0.68 + k * 0.2, 0.28), Vector3(1.8, 0.14, 0.05))
-	b.col = Color(0.1, 0.1, 0.12)
-	for x: float in [-0.75, 0.75]:
-		b.box(Vector3(x, 0.22, 0), Vector3(0.07, 0.45, 0.45)); b.box(Vector3(x, 0.68, 0.3), Vector3(0.06, 0.5, 0.05))
-	return _p(b)
-
-static func _trash() -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.06, 0.36, 0.34); b.tube(Vector3.ZERO, Vector3(0, 0.85, 0), 0.26, 0.3, 8)
-	b.col = Color(0.12, 0.12, 0.13); b.tube(Vector3(0, 0.85, 0), Vector3(0, 0.98, 0), 0.32, 0.2, 8)
-	return _p(b)
-
-static func _hydrant() -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.85, 0.2, 0.08)
-	b.tube(Vector3.ZERO, Vector3(0, 0.6, 0), 0.15, 0.13, 7)
-	b.ball(Vector3(0, 0.62, 0), Vector3(0.15, 0.15, 0.15), 7, 4)
-	b.tube(Vector3(-0.24, 0.42, 0), Vector3(0.24, 0.42, 0), 0.07, 0.07, 6)
-	return _p(b)
-
-static func _umbrella() -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.85, 0.82, 0.75)
-	b.tube(Vector3.ZERO, Vector3(0, 2.3, 0), 0.03, 0.03, 5)
-	for q in 8:
-		b.col = Color(0.95, 0.22, 0.42) if q % 2 == 0 else Color(0.97, 0.93, 0.86)
-		var a0 := TAU * q / 8.0; var a1 := TAU * (q + 1) / 8.0
-		var p0 := Vector3(cos(a0) * 1.5, 1.85, sin(a0) * 1.5); var p1 := Vector3(cos(a1) * 1.5, 1.85, sin(a1) * 1.5)
-		b.tri(Vector3(0, 2.4, 0), p0, p1, ((p0 + p1) * 0.5 - Vector3(0, 0.6, 0)).normalized())
-		b.tri(Vector3(0, 2.38, 0), p0, p1, Vector3.DOWN)
-	b.col = Color(0.15, 0.65, 0.75) # espreguiçadeira
-	b.box(Vector3(1.4, 0.3, 0.2), Vector3(0.65, 0.08, 1.3)); b.quad(Vector3(1.08, 0.34, -0.4), Vector3(1.72, 0.34, -0.4), Vector3(1.72, 0.85, -0.95), Vector3(1.08, 0.85, -0.95), Vector3(0, 0.7, 0.7))
-	b.quad(Vector3(1.08, 0.32, -0.42), Vector3(1.72, 0.32, -0.42), Vector3(1.72, 0.83, -0.97), Vector3(1.08, 0.83, -0.97), Vector3(0, -0.7, -0.7))
-	return _p(b)
-
 ## cone unitário: origem em 0, aponta para -Y, raio 1 e altura 1, com a base fechada
 static func _cone_beam(k: int) -> ArrayMesh:
 	var b := MB.new()
@@ -316,15 +275,78 @@ static func _crane() -> ArrayMesh:
 	b.ball(Vector3(0, 46.6, 0), Vector3.ONE * 0.5, 6, 4); b.ball(Vector3(0, 31.4, 42.6), Vector3.ONE * 0.4, 6, 4)
 	return _p(b)
 
+const TINTA := Vector2(0, 8)      ## UV2.y = 8: cor da instância (ver prop.gdshader)
+const BEIRAL := 0.56             ## meia largura do telhado unitário, com o beiral
+
+## água do telhado: face de cima com telhas, forro embaixo e testeira na borda (pontos no sentido borda, borda, topo, topo)
+static func _agua(b: MB, p: PackedVector3Array) -> void:
+	b.u2 = TINTA
+	b.col = MB.mat(Color(1, 1, 1), MB.TELHA)
+	var n := (p[1] - p[0]).cross(p[2] - p[0]).normalized()
+	if n.y < 0.0: n = -n
+	if p.size() == 4: b.quad(p[0], p[1], p[2], p[3], n)
+	else: b.tri(p[0], p[1], p[2], n)
+	b.u2 = Vector2.ZERO
+	b.col = MB.mat(Color(0.33, 0.22, 0.14), MB.MADEIRA)
+	var e := Vector3(0, -0.07, 0)
+	if p.size() == 4: b.quad(p[0] + e, p[1] + e, p[2] + e, p[3] + e, -n)
+	else: b.tri(p[0] + e, p[1] + e, p[2] + e, -n)
+	b.col = MB.mat(Color(0.86, 0.82, 0.74), MB.MADEIRA)
+	b.quad(p[0] + e, p[1] + e, p[1], p[0], Vector3(n.x, 0, n.z).normalized())
+
+## duas águas; cumeeira ao longo de X
 static func _roof() -> ArrayMesh:
-	var b := MB.new() # telhado de duas águas unitário
-	b.col = Color(0.55, 0.20, 0.12)
-	var h := 1.0
-	b.quad(Vector3(-0.55, 0, -0.55), Vector3(0.55, 0, -0.55), Vector3(0.55, h, 0), Vector3(-0.55, h, 0), Vector3(0, 0.8, -0.6))
-	b.quad(Vector3(-0.55, 0, 0.55), Vector3(0.55, 0, 0.55), Vector3(0.55, h, 0), Vector3(-0.55, h, 0), Vector3(0, 0.8, 0.6))
-	b.col = Color(0.82, 0.76, 0.66)
-	b.tri(Vector3(-0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(-0.5, h, 0), Vector3.LEFT)
-	b.tri(Vector3(0.5, 0, -0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, h, 0), Vector3.RIGHT)
+	var b := MB.new()
+	var q := BEIRAL
+	for s: float in [-1.0, 1.0]:
+		_agua(b, PackedVector3Array([Vector3(-q, 0, s * q), Vector3(q, 0, s * q), Vector3(q, 1, 0), Vector3(-q, 1, 0)]))
+		b.u2 = Vector2.ZERO
+		b.col = MB.mat(Color(0.86, 0.81, 0.72), MB.REBOCO)
+		b.tri(Vector3(s * 0.5, 0, -0.5), Vector3(s * 0.5, 0, 0.5), Vector3(s * 0.5, 0.9, 0), Vector3(s, 0, 0))
+		b.col = MB.mat(Color(0.86, 0.82, 0.74), MB.MADEIRA)
+		for z: float in [-1.0, 1.0]: b.quad(Vector3(s * q, -0.07, z * q), Vector3(s * q, 0, z * q), Vector3(s * q, 1, 0), Vector3(s * q, 0.93, 0), Vector3(s, 0, 0))
+	_cumeeira(b, Vector3(-q, 1, 0), Vector3(q, 1, 0))
+	return _p(b)
+
+static func _cumeeira(b: MB, a: Vector3, c: Vector3) -> void:
+	b.u2 = TINTA
+	b.col = Color(0.82, 0.82, 0.82)
+	for s: float in [-1.0, 1.0]:
+		b.quad(a + Vector3(0, 0.05, 0), c + Vector3(0, 0.05, 0), c + Vector3(0, -0.03, s * 0.022), a + Vector3(0, -0.03, s * 0.022), Vector3(0, 0.6, s))
+
+static func _roof4() -> ArrayMesh:
+	var b := MB.new()
+	var q := BEIRAL
+	var r := 0.22
+	for s: float in [-1.0, 1.0]:
+		_agua(b, PackedVector3Array([Vector3(-q, 0, s * q), Vector3(q, 0, s * q), Vector3(r, 1, 0), Vector3(-r, 1, 0)]))
+		_agua(b, PackedVector3Array([Vector3(s * q, 0, -q), Vector3(s * q, 0, q), Vector3(s * r, 1, 0)]))
+	_cumeeira(b, Vector3(-r, 1, 0), Vector3(r, 1, 0))
+	return _p(b)
+
+## uma água caindo para +Z
+static func _roof1() -> ArrayMesh:
+	var b := MB.new()
+	var q := BEIRAL
+	_agua(b, PackedVector3Array([Vector3(-q, 0, q), Vector3(q, 0, q), Vector3(q, 1, -0.5), Vector3(-q, 1, -0.5)]))
+	return _p(b)
+
+## poste de concreto com cruzeta, transformador e braço de luz para -Z; a fiação é a peça "fios" do Kit
+static func _poste() -> ArrayMesh:
+	var b := MB.new()
+	b.col = MB.mat(Color(0.52, 0.50, 0.47), MB.CONCRETO)
+	b.tube(Vector3.ZERO, Vector3(0, 8.3, 0), 0.17, 0.10, 7)
+	b.col = MB.mat(Color(0.30, 0.22, 0.15), MB.MADEIRA)
+	b.box(Vector3(0, 7.70, 0), Vector3(0.11, 0.13, 2.0))
+	b.box(Vector3(0, 6.95, 0), Vector3(0.09, 0.11, 0.9))
+	b.col = Color(0.42, 0.24, 0.16)
+	for z: float in [-0.85, -0.30, 0.30, 0.85]: b.tube(Vector3(0, 7.76, z), Vector3(0, 7.90, z), 0.05, 0.035, 5)
+	b.col = Color(0.40, 0.41, 0.43)
+	b.tube(Vector3(0, 6.02, 0), Vector3(0, 6.40, -1.45), 0.035, 0.03, 5, false)
+	b.box(Vector3(0, 6.40, -1.68), Vector3(0.24, 0.10, 0.56))
+	b.u2 = Vector2(1.6, 0)
+	b.col = Color(1.0, 0.84, 0.62)
+	b.box(Vector3(0, 6.335, -1.68), Vector3(0.18, 0.05, 0.44))
 	return _p(b)
 
 static func _rock() -> ArrayMesh:

@@ -61,9 +61,10 @@ func _ready() -> void:
 		var d := Vector2(p[4])
 		var r := Vector2(-d.y, d.x)
 		var m := c + d * 36.0 + r * 9.4
-		pos[p[1]] = Vector3(m.x, MapData.SLAB, m.y)
+		var y := Terra.town_y(c)
+		pos[p[1]] = Vector3(m.x, y + MapData.SLAB, m.y)
 		var v := c + d * 36.0 + r * 5.6
-		road[p[1]] = [Vector3(v.x, 0.05, v.y), atan2(-d.x, -d.y)]
+		road[p[1]] = [Vector3(v.x, y + 0.05, v.y), atan2(-d.x, -d.y)]
 		var col: Color = COLORS[p[0]]
 		var root := Node3D.new()
 		root.position = pos[p[1]]
