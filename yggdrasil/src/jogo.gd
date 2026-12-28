@@ -9,6 +9,7 @@ var fx: FX
 var cb: Combate
 var jog: Jogador
 var hud
+var pc
 var menus
 var estado := "titulo"
 var t := 0.0
@@ -73,6 +74,9 @@ func _ready() -> void:
 	mundo.bloco_fora.connect(_bloco_fora)
 	G.nivel.connect(_nivel)
 	G.mudou.connect(func(): if jog.visible: jog.veste())
+	pc = load("res://src/pc.gd").new()
+	pc.j = self
+	add_child(pc)
 	aplica_op()
 	titulo()
 	if OS.get_cmdline_user_args().size() > 0 and ResourceLoader.exists("res://tools/bot.gd"):
@@ -86,10 +90,12 @@ func _estavel(n: String) -> void:
 		G.etapa("")
 func aplica_op() -> void:
 	Engine.max_fps = int(G.op.fps)
+	if OS.get_cmdline_user_args().is_empty():
+		pc.aplica()
 	palco.qualidade(int(G.op.qual))
 	mundo.raio = 2 if estado == "titulo" or int(G.op.qual) > 1 else 1
 	mundo.centro = Vector2i(99999, 0)
-	fx.dens = [.45, .75, 1.0][int(G.op.qual)]
+	fx.dens = [.45, .75, 1.0, 1.0][int(G.op.qual)]
 	palco.dist_a = G.op.zoom
 func _notification(w: int) -> void:
 	if w == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -357,7 +363,7 @@ func _ritmo(dt: float) -> void:
 	G.op.qual = int(G.op.qual) - 1
 	G.grava_op()
 	aplica_op()
-	hud.aviso("Qualidade ajustada para %s. Mude em Opções." % ["Leve", "Média"][int(G.op.qual)], 5.0)
+	hud.aviso("Qualidade ajustada para %s. Mude em Opções." % ["Leve", "Média", "Alta"][int(G.op.qual)], 5.0)
 func _musica() -> void:
 	if not jog.vivo:
 		return

@@ -635,3 +635,50 @@ func quadro(a) -> void:
 			await RenderingServer.frame_post_draw
 		print("QUADRO  sem ", k, "  ", (Time.get_ticks_usec() - t0) / 5000, " ms  desenhos ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		lista[k].call(true)
+
+## controle: simula botoes e analogicos com eventos reais
+func _jb(b: int, ap: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = b
+	e.pressed = ap
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await esp(.1)
+func controle(_a) -> void:
+	await comeca(4, 30)
+	para_pular = true
+	await esp(1)
+	await _jb(JOY_BUTTON_A, true)
+	await _jb(JOY_BUTTON_A, false)
+	print("esquiva ", j.jog.cd_esq > 0, " pad ", j.hud.pad)
+	await esp(.5)
+	await foto("pad1")
+	await _jb(JOY_BUTTON_START, true)
+	print("menu ", j.menus.aberto, " ", j.menus.tela)
+	await _jb(JOY_BUTTON_RIGHT_SHOULDER, true)
+	print("aba ", j.menus.tela)
+	await _jb(JOY_BUTTON_LEFT_SHOULDER, true)
+	print("aba ", j.menus.tela)
+	j.pc.cur = Vector2(1200, 38)
+	await _jb(JOY_BUTTON_A, true)
+	await _jb(JOY_BUTTON_A, false)
+	print("fechou com o cursor ", not j.menus.aberto)
+	await _jb(JOY_BUTTON_BACK, true)
+	print("opcoes ", j.menus.tela)
+	j.hud.pad = false
+	j.menus.re()
+	await foto("pad2")
+	await _jb(JOY_BUTTON_B, true)
+	print("fechou com B ", not j.menus.aberto)
+	var k := InputEventKey.new()
+	k.keycode = KEY_F11
+	k.pressed = true
+	var antes := int(G.op.tela)
+	Input.parse_input_event(k)
+	Input.flush_buffered_events()
+	await esp(.3)
+	print("F11 ", antes, " -> ", G.op.tela, " modo ", DisplayServer.window_get_mode())
+	G.op.qual = 3
+	j.aplica_op()
+	await foto("pad3")
+	print("ultra ", j.palco.vj.size, " msaa ", j.palco.vj.msaa_3d)

@@ -873,8 +873,12 @@ func _t_opcoes() -> void:
 		h.add_child(x)
 		for i in vs.size():
 			h.add_child(bt(ns[i], func(): o[k] = vs[i]; salva.call(), 92, true, str(o[k]) == str(vs[i]) or (o[k] is float and absf(float(o[k]) - float(vs[i])) < .01)))
-	op.call("Qualidade gráfica", "qual", [0, 1, 2], ["Leve", "Média", "Alta"])
-	op.call("Quadros por segundo", "fps", [30, 60, 120], ["30", "60", "120"])
+	var celular := OS.has_feature("mobile")
+	op.call("Qualidade gráfica", "qual", [0, 1, 2] if celular else [0, 1, 2, 3], ["Leve", "Média", "Alta", "Ultra"])
+	op.call("Quadros por segundo", "fps", [30, 60, 120] if celular else [30, 60, 120, 0], ["30", "60", "120", "Livre"])
+	if not celular:
+		op.call("Tela  (F11)", "tela", [1, 0], ["Cheia", "Janela"])
+		op.call("V-Sync", "vs", [true, false], ["Sim", "Não"])
 	op.call("Música", "mus", [0.0, .35, .7, 1.0], ["Muda", "Baixa", "Média", "Alta"])
 	op.call("Efeitos sonoros", "sfx", [0.0, .4, .8, 1.0], ["Mudos", "Baixos", "Médios", "Altos"])
 	op.call("Distância da câmera", "zoom", [15.0, 18.5, 23.0], ["Perto", "Normal", "Longe"])
@@ -896,7 +900,8 @@ func _t_opcoes() -> void:
 	var d := pn(c, 430, false)
 	var q := rol(d)
 	q.add_child(lb("Controles", 26, OSSO, ft))
-	for x in [["Mover","Lado esquerdo da tela  ·  WASD"],["Atacar","Botão grande  ·  clique esquerdo"],["Habilidades","Botões  ·  clique direito, 1 a 5"],["Mirar","Arraste o botão  ·  mouse"],["Esquivar","Seta tripla  ·  espaço"],["Poção","Frasco  ·  Q"],["Fusão Suprema","Dois círculos  ·  R"],["Interagir","Seta central  ·  F"]]:
+	var ct := [["Mover","WASD  ·  analógico esquerdo"],["Mirar","Mouse  ·  analógico direito"],["Atacar","Clique esquerdo  ·  RT"],["Habilidades","Clique direito, 1 a 5  ·  LT, LB, RB, X, Y, B"],["Esquivar","Espaço  ·  A"],["Poção","Q  ·  direcional para baixo"],["Fusão Suprema","R  ·  apertar um analógico"],["Interagir","F  ·  direcional para cima"],["Menus","I, C, K, T, M, J, Esc  ·  Start"],["Câmera","Roda do mouse"]]
+	for x in ct if not celular and not j.hud.toque else [["Mover","Lado esquerdo da tela  ·  WASD"],["Atacar","Botão grande  ·  clique esquerdo"],["Habilidades","Botões  ·  clique direito, 1 a 5"],["Mirar","Arraste o botão  ·  mouse"],["Esquivar","Seta tripla  ·  espaço"],["Poção","Frasco  ·  Q"],["Fusão Suprema","Dois círculos  ·  R"],["Interagir","Seta central  ·  F"]]:
 		q.add_child(lb(x[0], 17, OURO, fn))
 		q.add_child(lb(x[1], 16, CINZA, null, true))
 # ---------------------------------------------------------------- servicos

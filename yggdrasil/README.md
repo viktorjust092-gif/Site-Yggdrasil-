@@ -34,6 +34,14 @@ bash tools/build_apk.sh   # build/CinzasDeYggdrasil.apk
 
 Precisa de Godot 4.5.2 com export templates, Java e `apksigner`. A chave de assinatura é criada em `~/.cinzas`, fora do repositório. Guarde-a: sem a mesma chave o Android não aceita atualizar o jogo instalado.
 
+## Versão de PC
+
+```bash
+bash tools/build_pc.sh    # build/CinzasDeYggdrasil-Windows.zip e -Linux.zip
+```
+
+Tela cheia (F11), V-Sync, 30/60/120/livre quadros por segundo, qualidade Ultra e controle: analógicos movem e miram, RT ataca, LT LB RB X Y B usam habilidades, A esquiva, direcional interage e bebe poção, Start abre os menus (o analógico vira cursor). Ver `src/pc.gd`.
+
 ## Estrutura
 
 - `src/`: jogo. `jogo.gd` dirige, `combate.gd` resolve lutas, `mundo.gd` e `terra.gd` geram o terreno, `palco.gd` cuida da imagem.

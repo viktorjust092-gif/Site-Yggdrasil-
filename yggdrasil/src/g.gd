@@ -3,7 +3,7 @@ extends Node
 const NMAX := 10000; const VAGAS := 6; const BOLSA := 60
 const TETO := {"crit":.80,"cdr":.60,"vel":.80,"leech":.14,"esq":.60,"res":.75,"vatq":2.2,"area":1.6,"ctrl":1.0}
 const ATR := {"for":["Força","+0,1% de dano, +0,15% de dano físico, +0,1% de armadura"],"des":["Destreza","+0,15% de dano, +0,01% de crítico e esquiva"],"esp":["Espírito","+0,1% de dano, +0,15% de dano elemental, mais espírito"],"vit":["Vitalidade","+0,25% de vida, e regeneração com ela"]}
-var S := {}; var st := {}; var vaga := 0; var arvore := []; var op := {"qual":-1,"fps":60,"v":0,"mus":.7,"sfx":.8,"tremor":true,"filtro":0,"auto_at":true,"num":true,"zoom":18.5}
+var S := {}; var st := {}; var vaga := 0; var arvore := []; var op := {"qual":-1,"fps":60,"tela":1,"vs":true,"v":0,"mus":.7,"sfx":.8,"tremor":true,"filtro":0,"auto_at":true,"num":true,"zoom":18.5}
 var extra := {}
 signal mudou; signal nivel(n: int)
 const KS := [["Coração de Vidro",{"dano":.7,"vida":-.35}],["Raiz de Ferro",{"armad":.8,"vida":.5,"vel":-.12}],["Vento sem Dono",{"vel":.3,"esq":.2,"armad":-.4}],["Olho do Corvo",{"crit":.2,"critd":.5,"vatq":-.15}],["Mãos de Mil Anos",{"vatq":.5,"dano":-.15}],["Seiva Eterna",{"regen":6.0,"vida":.3,"leech":-.02}],["Último Suspiro",{"leech":.035,"regen":-.8}],["Mente Aberta",{"cdr":.25,"espreg":1.0,"dano":-.1}],["Pastor de Sombras",{"servo":1.4,"dano":-.25}],["Copa Imensa",{"area":.5,"vatq":-.1}],["Casca Viva",{"espinho":6.0,"armad":.5}],["Fortuna dos Tolos",{"sorte":1.0,"ouro":1.5,"dano":-.1}],["Memória Longa",{"xp":.35}],["Prisma",{"res":.3,"d_arcano":.4,"d_sagrado":.4}],["Tríade Cruel",{"d_fogo":.6,"d_gelo":.6,"d_raio":.6}],["Tríade Fúnebre",{"d_vazio":.6,"d_alma":.6,"d_sangue":.6,"d_veneno":.6}]]
@@ -18,6 +18,8 @@ func _ready() -> void:
 var sem := {}; var quedas := []; var ult_queda := ""; var etapa_at := ""; var min_chao := false
 const ESCADA := [["reflexo","ar","brilho"],["sombra","luzes","particulas","filme","ceu"],["texturas","chao","solido","criatura","agua"]]
 func _partida() -> void:
+	# so no celular: no PC, encerrar o processo a mao nao pode desligar efeitos
+	if not (OS.has_feature("mobile") or OS.has_environment("PARTIDA")): return
 	var f := FileAccess.open("user://partida.json", FileAccess.READ)
 	if f:
 		var d = JSON.parse_string(f.get_as_text())
@@ -35,6 +37,7 @@ func _partida() -> void:
 func etapa(n: String) -> void:
 	etapa_at = n; _grava_etapa(n)
 func _grava_etapa(n: String) -> void:
+	if not (OS.has_feature("mobile") or OS.has_environment("PARTIDA")): return
 	var f := FileAccess.open("user://partida.json", FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify({etapa = n, quedas = quedas, v = 4})); f.close()
 # saida normal: uma queda de verdade nunca chega aqui
@@ -52,8 +55,9 @@ func sh(n: String) -> Shader:
 func chip() -> String: return RenderingServer.get_video_adapter_name()
 ## 0 leve, 1 media, 2 alta, pelo nome do chip grafico
 func _perfil() -> int:
-	if not OS.has_feature("mobile"): return 2
-	var n := chip().to_lower(); var x := RegEx.create_from_string("(\\d{3,4})").search(n); var k := int(x.get_string(1)) if x else 0
+	var n := chip().to_lower()
+	if not OS.has_feature("mobile"): return 0 if "llvmpipe" in n or "basic render" in n else 1 if "intel" in n and not "arc" in n else 3 if "rtx" in n else 2
+	var x := RegEx.create_from_string("(\\d{3,4})").search(n); var k := int(x.get_string(1)) if x else 0
 	var mem := int(OS.get_memory_info().get("physical", 0))
 	if mem > 0 and mem < 3500000000: return 0
 	if "adreno" in n:

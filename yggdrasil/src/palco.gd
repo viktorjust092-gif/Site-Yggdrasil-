@@ -6,7 +6,8 @@ const DIR := Vector3(.5, .92, .5)
 const PER := [
 	{alt = 560, som = 512, refl = 0, ar = 4, passos = 6, grama = .35, neve = 120, luz = 3, msaa = 0},
 	{alt = 800, som = 1024, refl = 400, ar = 3, passos = 9, grama = .7, neve = 260, luz = 5, msaa = 0},
-	{alt = 1440, som = 1536, refl = 640, ar = 2, passos = 14, grama = 1.0, neve = 420, luz = 5, msaa = 1}]
+	{alt = 1440, som = 1536, refl = 640, ar = 2, passos = 14, grama = 1.0, neve = 420, luz = 5, msaa = 1},
+	{alt = 2160, som = 2048, refl = 960, ar = 2, passos = 18, grama = 1.4, neve = 420, luz = 5, msaa = 2}]
 var cam := Camera3D.new()
 var env := Environment.new()
 var vj := SubViewport.new()
@@ -167,7 +168,7 @@ func qualidade(q: int) -> void:
 	var s := not G.sem.has("sombra")
 	vs.render_target_update_mode = SubViewport.UPDATE_ALWAYS if s else SubViewport.UPDATE_DISABLED
 	vs.size = Vector2i(P.som, P.som)
-	vj.msaa_3d = Viewport.MSAA_2X if P.msaa and not OS.has_feature("mobile") else Viewport.MSAA_DISABLED
+	vj.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][P.msaa]
 	clima.multimesh.visible_instance_count = P.neve
 	mundo.q_grama = P.grama
 	_tamanho()
@@ -189,7 +190,10 @@ func _tamanho() -> void:
 	mf.set_shader_parameter("px", Vector2.ONE / Vector2(z))
 ## chamado pelo jogo: baixa a resolucao aos poucos se o aparelho nao acompanha e devolve quando sobra folga. false = ja esta no minimo
 func ritmo(dt: float) -> bool:
+	# a meta nunca passa do que a tela mostra, senao a resolucao cairia sem motivo
 	var a := float(Engine.max_fps if Engine.max_fps > 0 else 60)
+	var hz := DisplayServer.screen_get_refresh_rate()
+	a = minf(a, hz if hz > 20 else 60.0)
 	var f := Engine.get_frames_per_second()
 	if f < a * .82:
 		dyn_t = maxf(0, dyn_t) + dt

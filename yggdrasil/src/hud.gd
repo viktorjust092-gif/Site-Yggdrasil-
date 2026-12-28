@@ -9,6 +9,7 @@ var ft: Font = load("res://assets/font/titulo.woff2")
 var fx: Font = load("res://assets/font/texto.woff2")
 var fn: Font = load("res://assets/font/negrito.woff2")
 var toque := false
+var pad := false
 var carga := -1.0
 var cine := false
 var avisos := []
@@ -224,6 +225,8 @@ func _input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			j.palco.dist_a = minf(26, j.palco.dist_a + 1.2)
 	elif e is InputEventKey and e.pressed and not e.echo:
+		if toque and not OS.has_feature("mobile"):
+			toque = false
 		match e.physical_keycode:
 			KEY_SPACE: j.jog.esquiva()
 			KEY_Q: j.jog.pocao()
@@ -257,7 +260,9 @@ func _entrada() -> void:
 	g.in_mov = v.normalized() if v != Vector2.ZERO else joy
 	g.tem_mira = false
 	g.in_atq = false
-	if toque:
+	if pad:
+		j.pc.joga(g)
+	elif toque:
 		for d in dedos.values():
 			var n: String = d[0]
 			var q: Vector2 = d[2] - d[1]
@@ -375,7 +380,7 @@ func _mundo() -> void:
 	if j.perto_pi.size() > 0:
 		var q: Dictionary = j.perto_pi
 		var p := tela(Vector3(q.p.x, j.mundo.altura(q.p) + 2.7, q.p.y))
-		var s: String = q.x if toque else q.x + "  [F]"
+		var s: String = q.x if toque else q.x + ("  [↑]" if pad else "  [F]")
 		var w := fn.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 30
 		draw_style_box(caixa(), Rect2(p.x - w * .5, p.y - 22, w, 32))
 		txt(p, s, 19, OSSO, fn, HORIZONTAL_ALIGNMENT_CENTER, w, 0)
@@ -432,7 +437,7 @@ func _barra() -> void:
 				_cd(c, r, g.cds.get(id, 0.0), g.cdm.get(id, 1.0))
 				draw_arc(c, r, 0, TAU, 36, OSSO if ap else Color(OURO, .8), 2.0, true)
 			if not toque:
-				txt(c + Vector2(0, -r - 1), ["BD","1","2","3","4","5"][i], 13, CINZA, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
+				txt(c + Vector2(0, -r - 1), (["LT","LB","RB","X","Y","B"] if pad else ["BD","1","2","3","4","5"])[i], 13, CINZA, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
 			continue
 		if n == "mapa":
 			continue
@@ -449,7 +454,7 @@ func _barra() -> void:
 				_cd(c, r, g.cd_po, 6.0)
 				txt(c + Vector2(r * .62, r * .85), str(G.S.po), 15, OSSO, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
 				if not toque:
-					txt(c + Vector2(0, -r - 1), "Q", 13, CINZA, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
+					txt(c + Vector2(0, -r - 1), "↓" if pad else "Q", 13, CINZA, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
 			"int":
 				Icone._l(self, c, r * .5, [[-.6,-.2],[0,.5],[.6,-.2]], OSSO, .2)
 				draw_circle(c + Vector2(0, -r * .32), r * .1, OSSO)
@@ -467,7 +472,7 @@ func _barra() -> void:
 				if g.cd_fus <= 0:
 					draw_arc(c, r + 3 + sin(t * 4) * 2, 0, TAU, 40, Color(1,.9,.6,.8), 2, true)
 				if not toque:
-					txt(c + Vector2(0, 5), "R", 16, OSSO, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
+					txt(c + Vector2(0, 5), "L3" if pad else "R", 16, OSSO, fn, HORIZONTAL_ALIGNMENT_CENTER, 40)
 	if toque:
 		var c := joy_c if joy_id >= 0 else Vector2(140, H - 150)
 		var a := .8 if joy_id >= 0 else .35
