@@ -1123,3 +1123,127 @@ func t_g8() -> void: ## controles de toque no helicóptero e modo Leve
 	await shot("paraquedas_leve")
 	G.set_ultra(true)
 	G.set_opt("touch", false)
+
+# ---------------------------------------------------------------- vitrine visual (antes/depois dos efeitos)
+## câmera livre com o jogo rodando; o jogador continua no mundo
+func _cam(p: Vector3, look: Vector3, fov := 45.0) -> Camera3D:
+	var c := Camera3D.new()
+	c.far = 14000.0
+	c.near = 0.05
+	c.fov = fov
+	add_child(c)
+	c.look_at_from_position(p, look)
+	G.cam = c
+	c.make_current()
+	return c
+
+func _uncam(c: Camera3D) -> void:
+	G.cam = pl.cam
+	pl.cam.make_current()
+	c.queue_free()
+
+func t_k1() -> void: ## pessoas de perto
+	G.police.suspended = true
+	G.main.sky.hour = 16.3
+	await go(Vector3(972, 0.3, 262), -PI * 0.5)
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	for i in 3:
+		var h := HumanBody.new(i % 2 == 1)
+		add_child(h)
+		h.randomize_look(r)
+		h.position = pl.global_position + Vector3(0.0, 0, (i + 1) * 0.85)
+		h.rotation.y = -PI * 0.5
+		h.pose(1.0, "move", 0.0)
+	await wait(1.0)
+	G.hud.visible = false
+	var f := pl.global_position
+	var c := _cam(f + Vector3(2.5, 1.55, 1.3), f + Vector3(0, 1.15, 1.25), 48.0)
+	await shot("k_gente")
+	c.look_at_from_position(f + Vector3(0.95, 1.62, 0.22), f + Vector3(0, 1.58, 0.0))
+	c.fov = 34.0
+	await shot("k_rosto")
+	G.hud.visible = true
+
+func t_k2() -> void: ## carros de perto
+	G.police.suspended = true
+	G.main.sky.hour = 16.8
+	await go(Vector3(972, 0.3, 230))
+	pl.visible = false
+	G.hud.visible = false
+	var a: Vehicle = G.traffic.take("solar", Vector3(980.0, 0.1, 222), 0.5, Color("e8154f"))
+	var b: Vehicle = G.traffic.take(Catalog.ids("sport")[0], Vector3(983.6, 0.1, 218), 0.5, Color("f7b11d"))
+	for v: Vehicle in [a, b]: G.traffic.adopt(v); v.mission_lock = true
+	await wait(0.8)
+	var p := a.global_position
+	var c := _cam(a.global_transform * Vector3(-2.6, 1.35, -4.4), p + Vector3(0.4, 0.55, 0), 46.0)
+	await shot("k_carro")
+	c.look_at_from_position(b.global_transform * Vector3(2.8, 1.2, 4.2), b.global_position + Vector3(0, 0.55, 0))
+	await shot("k_carro2")
+	c.look_at_from_position(b.global_transform * Vector3(-1.9, 0.75, -2.3), b.global_transform * Vector3(-0.8, 0.5, -1.2))
+	await shot("k_roda")
+
+func t_k3() -> void: ## rua de dia
+	G.police.suspended = true
+	G.main.sky.hour = 15.2
+	pl.visible = false
+	G.hud.visible = false
+	await go(Vector3(130.5, 0.3, 40))
+	var c := _cam(Vector3(128.4, 1.75, 44), Vector3(131.5, 5.0, 0), 66.0)
+	await wait(2.0)
+	await shot("k_centro")
+	await go(Vector3(966, 0.3, 262))
+	c.look_at_from_position(Vector3(972, 1.9, 262), Vector3(946, 6.0, 226))
+	await wait(1.5)
+	await shot("k_orla")
+	await go(Vector3(-370, 0.3, 610))
+	c.look_at_from_position(Vector3(-367, 1.8, 616), Vector3(-392, 3.0, 580))
+	await wait(1.5)
+	await shot("k_bairro")
+
+func t_k4() -> void: ## velocidade ao pôr do sol
+	G.police.suspended = true
+	G.main.sky.hour = 18.0
+	await go(Vector3(120, 0.4, 340))
+	var v: Vehicle = G.traffic.take(Catalog.ids("sport")[0], Vector3(121.8, 0.15, 330), 0.0, Color("ff2f86"))
+	G.traffic.adopt(v)
+	pl.enter_vehicle(v)
+	Input.action_press("move_forward")
+	await wait(1.0)
+	v.linear_velocity = -v.global_basis.z * 44.0
+	await wait(0.5)
+	await shot("k_veloz")
+	print("   velocidade %.0f km/h, desfoque %.2f" % [v.speed_kmh(), G.lens.amount])
+	Input.action_release("move_forward")
+
+func t_k5() -> void: ## noite: postes, faróis, neon
+	G.police.suspended = true
+	G.main.sky.hour = 21.3
+	await go(Vector3(128, 0.4, 300))
+	var v: Vehicle = G.traffic.take("solar", Vector3(121.8, 0.15, 290), 0.0, Color("19c8c4"))
+	G.traffic.adopt(v)
+	pl.enter_vehicle(v)
+	v.lights = true
+	await wait(1.2)
+	await shot("k_noite")
+	pl.yaw = v.global_rotation.y + 2.6
+	pl.last_look = G.time
+	await wait(0.05)
+	await shot("k_noite2")
+
+func t_k6() -> void: ## sol atrás das palmeiras
+	G.police.suspended = true
+	G.main.sky.hour = 18.15
+	pl.visible = false
+	G.hud.visible = false
+	await go(Vector3(960, 0.3, 200))
+	var d: Vector3 = G.sky.sun.global_basis.z
+	var p := Vector3(948, 2.2, 214)
+	var c := _cam(p, p + Vector3(d.x, 0.13, d.z) * 10.0, 62.0)
+	await wait(1.5)
+	await shot("k_sol")
+	await go(Vector3(-240, 0.3, 120))
+	p = Vector3(-300, 2.4, 120)
+	c.look_at_from_position(p, p + Vector3(d.x, 0.16, 0) * 10.0)
+	await wait(1.5)
+	await shot("k_sol2")

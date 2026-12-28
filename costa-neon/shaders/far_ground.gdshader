@@ -3,6 +3,8 @@ render_mode diffuse_lambert, specular_disabled, cull_disabled;
 // Terreno distante em níveis de detalhe. Capital desenhada analiticamente; resto do mundo vem do mapa pré-calculado.
 // COLOR.r = urbano (cidades). Pedaços já cobertos por chunks reais são descartados pela máscara toroidal 32x32.
 #include "common.gdshaderinc"
+#include "detail.gdshaderinc"
+uniform bool detailed = true;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform sampler2D map_tex : source_color, repeat_disable, filter_linear;
 uniform sampler2D shore_tex : repeat_disable, filter_linear;
@@ -38,6 +40,15 @@ void fragment() {
 		col = mix(col, vec3(0.05, 0.16, 0.18), smoothstep(-1.5, -5.0, wp.y));
 		road = step(min(g.x, g.y), 7.0) * step(0.6, COLOR.r);
 		col = mix(col, vec3(0.085, 0.085, 0.095), road);
+	}
+	if (detailed && road < 0.5 && wp.y > -1.0) { // copas de mata, areia e rocha vistas de longe
+		float gr = smoothstep(0.02, 0.10, col.g - max(col.r, col.b * 1.3));
+		vec2 uv = wp.xz / 46.0;
+		float slope = 1.0 - normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
+		float l = slope > 0.22 ? D_ROCHA : (gr > 0.4 ? D_FOLHAGEM : D_TERRA);
+		col *= mix(1.0, det_tone(uv, l) * mix(0.75, 1.25, m), 0.8);
+		vec2 d = det_xy(uv, l) * 0.8;
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(d.x, 0.0, -d.y, 0.0)).xyz * (FRONT_FACING ? 1.0 : -1.0));
 	}
 	if (!FRONT_FACING) { NORMAL = -NORMAL; } // o avesso aparece em degraus entre níveis: mesma luz da frente
 	ALBEDO = col;

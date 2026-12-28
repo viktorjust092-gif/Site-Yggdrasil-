@@ -1,28 +1,40 @@
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
 // Carro inteiro em 1 draw call. UV2.x = região, UV = centro da roda (z,y), UV2.y = roda dianteira
-// 0 pintura 1 vidro 2 preto 3 cromado 4 farol 5 lanterna 6 pneu 7 aro 8 interior 9 sirene A 10 sirene B 11 faixa
+// 0 pintura 1 vidro 2 plástico 3 cromado 4 farol 5 lanterna 6 pneu 7 aro 8 interior 9 sirene A 10 sirene B 11 faixa
+// 12 rotor 13 hélice 14 placa 15 disco de freio 16 pinça 17 vão 18 seta 20 colmeia 21 adesivo (atlas de letreiros)
 #include "common.gdshaderinc"
+#include "detail.gdshaderinc"
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D sign_tex : repeat_disable, filter_linear_mipmap;
 uniform bool detailed = true;
 instance uniform vec4 paint : source_color = vec4(0.8, 0.1, 0.2, 1.0);
 instance uniform vec4 paint2 : source_color = vec4(0.9, 0.9, 0.9, 1.0);
 instance uniform vec4 state = vec4(0.0); // giro, esterço, farol, freio
-instance uniform vec4 fx = vec4(0.0); // sirene, dano, suspensão, -
+instance uniform vec4 fx = vec4(0.0); // sirene, dano, suspensão, ocupado
 varying flat int reg;
 varying vec3 wp;
 varying vec3 wn;
 varying vec3 lp;
+varying flat vec3 lcam;
+varying flat vec2 ctr;
+varying flat vec4 vcol;
 void vertex() {
 	reg = int(UV2.x + 0.5);
 	lp = VERTEX;
-	if (reg == 6 || reg == 7) {
+	ctr = UV;
+	vcol = COLOR;
+	vec3 rel = CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz;
+	lcam = vec3(dot(MODEL_MATRIX[0].xyz, rel), dot(MODEL_MATRIX[1].xyz, rel), dot(MODEL_MATRIX[2].xyz, rel));
+	if (reg == 6 || reg == 7 || reg == 15 || reg == 16) {
 		vec3 c = vec3(VERTEX.x, UV.y, UV.x);
 		vec3 p = VERTEX - c;
-		float s = sin(state.x);
-		float k = cos(state.x);
-		p = vec3(p.x, p.y * k - p.z * s, p.y * s + p.z * k);
-		NORMAL = vec3(NORMAL.x, NORMAL.y * k - NORMAL.z * s, NORMAL.y * s + NORMAL.z * k);
+		if (reg != 16) {
+			float s = sin(state.x);
+			float k = cos(state.x);
+			p = vec3(p.x, p.y * k - p.z * s, p.y * s + p.z * k);
+			NORMAL = vec3(NORMAL.x, NORMAL.y * k - NORMAL.z * s, NORMAL.y * s + NORMAL.z * k);
+		}
 		if (UV2.y > 0.5) {
 			float cx = sign(VERTEX.x) * COLOR.a * 2.0;
 			vec3 q = vec3(c.x - cx, 0.0, 0.0) + p;
@@ -44,68 +56,229 @@ void vertex() {
 		float k = cos(state.x);
 		vec2 p = VERTEX.xy - UV;
 		VERTEX.xy = UV + vec2(p.x * k - p.y * s, p.x * s + p.y * k);
+	} else if (UV2.y > 0.5) { // garfo e guidão
+		float zp = UV.x + UV.y * VERTEX.y;
+		float s = sin(state.y);
+		float k = cos(state.y);
+		VERTEX = vec3(VERTEX.x * k + (VERTEX.z - zp) * s, VERTEX.y, zp - VERTEX.x * s + (VERTEX.z - zp) * k);
+		NORMAL = vec3(NORMAL.x * k + NORMAL.z * s, NORMAL.y, -NORMAL.x * s + NORMAL.z * k);
 	} else {
 		VERTEX.y += fx.z;
-		// amassado
-		VERTEX += (vec3(hash2(VERTEX.xz * 7.0), hash2(VERTEX.zy * 5.0), hash2(VERTEX.xy * 6.0)) - 0.5) * 0.16 * fx.y;
+		// amassado: ondas largas para a malha densa não virar ruído
+		vec3 a = VERTEX * 3.1;
+		VERTEX += vec3(sin(a.z * 2.3 + a.y) * cos(a.y * 1.7), sin(a.x * 2.9 + a.z * 1.9) * 0.7, cos(a.x * 2.1 - a.z)) * 0.075 * fx.y;
 	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+float nz(float x) { return abs(x) < 0.0001 ? 0.0001 : x; }
+// cabine simulada: segue o olhar através do vidro até bancos, volante, motorista ou a janela oposta
+vec3 cabin(vec3 p, vec3 d, vec3 sz, vec2 rows, vec3 wd) {
+	float roof = sz.x * 3.0;
+	float belt = sz.y * 3.0;
+	float hw = sz.z * 2.0;
+	float sx = hw - 0.42;
+	float amb = mix(1.0, 0.16, g_night);
+	float best = min((d.x > 0.0 ? hw - p.x : -hw - p.x) / nz(d.x), (d.y > 0.0 ? roof - 0.07 - p.y : belt - 0.62 - p.y) / nz(d.y));
+	best = clamp(best, 0.0, 3.6);
+	vec3 q = p + d * best;
+	bool out_ = q.y > belt && q.y < roof - 0.10;
+	vec3 c = out_ ? (wd.y > -0.02 ? sky_grad(wd) * 0.60 : g_sky_hor.rgb * 0.20) : (q.y > belt ? vec3(0.11, 0.105, 0.10) * amb : vec3(0.030) * amb);
+	for (int i = 0; i < 2; i++) {
+		float t = ((i == 0 ? rows.x : rows.y) - p.z) / nz(d.z);
+		if (t > 0.0 && t < best) {
+			vec2 s = (p + d * t).xy;
+			float ax = abs(abs(s.x) - sx) / 0.25;
+			float top = belt + 0.11;
+			bool seat = ax < 1.0 && s.y < top - ax * ax * ax * ax * 0.06;
+			seat = seat || (ax < 0.52 && s.y > top + 0.03 && s.y < top + 0.23 - ax * ax * 0.06) || (abs(ax - 0.3) < 0.06 && s.y > top && s.y < top + 0.05);
+			if (seat) { best = t; c = vec3(0.060, 0.052, 0.048) * (0.75 + 0.5 * (s.y - belt) + 0.25 * step(0.86, ax)) * amb * 1.6; }
+		}
+	}
+	float t = (rows.x - 0.60 - p.z) / nz(d.z);
+	if (t > 0.0 && t < best) {
+		vec2 s = (p + d * t).xy - vec2(-sx, belt + 0.03);
+		float r = length(s);
+		if (abs(r - 0.175) < 0.017 || (r < 0.17 && abs(s.y + 0.01) < 0.016) || r < 0.045) { best = t; c = vec3(0.022) * amb; }
+		else if (s.y < -0.02 + 0.05 * exp(-s.x * s.x * 30.0)) { best = t; c = vec3(0.028, 0.028, 0.030) * amb + vec3(0.0, 0.10, 0.12) * g_night * state.z * step(abs(s.x), 0.11) * step(-0.05, s.y); }
+	}
+	if (fx.w > 0.5) {
+		t = (rows.x - 0.20 - p.z) / nz(d.z);
+		if (t > 0.0 && t < best) {
+			vec2 s = (p + d * t).xy - vec2(-sx, belt + 0.25);
+			vec2 e = s / vec2(0.090, 0.125);
+			float h = hash2(paint.rg * 91.0 + paint.b);
+			vec3 skin = mix(vec3(0.60, 0.38, 0.26), vec3(0.20, 0.11, 0.07), h);
+			if (dot(e, e) < 1.0) { c = (s.y > 0.045 || abs(s.x) > 0.075 ? vec3(0.03, 0.02, 0.015) : skin * 0.8) * amb; }
+			else if (s.y < -0.10 && abs(s.x) < 0.215 - 0.9 * max(s.y + 0.20, 0.0) || (abs(s.x) < 0.05 && s.y < 0.0)) { c = mix(vec3(0.5, 0.45, 0.4), vec3(fract(h * 7.3), fract(h * 13.7), fract(h * 29.1)), 0.7) * 0.55 * amb; }
+		}
+	}
+	return c;
 }
 void fragment() {
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wp);
 	vec3 n = normalize(wn);
 	float nv = max(dot(n, v), 0.0);
 	vec3 r = reflect(-v, n);
-	vec3 sk = r.y > 0.0 ? sky_grad(r) : mix(g_sky_hor.rgb, vec3(0.03), smoothstep(0.0, -0.25, r.y));
+	vec3 sk = r.y > 0.0 ? sky_grad(r) : mix(g_sky_hor.rgb * 0.75, vec3(0.03), smoothstep(0.0, -0.25, r.y));
 	if (detailed) {
 		// silhueta de cidade + neon passando no reflexo
 		float az = atan(r.z, r.x) * 5.0 + (wp.x + wp.z) * 0.05;
 		float bh = hash1(floor(az * 1.7)) * 0.42;
-		float b = smoothstep(bh + 0.05, bh - 0.05, r.y) * step(-0.05, r.y);
+		float b = smoothstep(bh + 0.10, bh - 0.10, r.y) * smoothstep(-0.06, 0.02, r.y) * mix(0.45, 1.0, g_night);
 		vec3 nc = mix(vec3(1.0, 0.1, 0.5), vec3(0.05, 0.7, 1.0), step(0.5, hash1(floor(az * 1.7) + 3.0)));
 		sk = mix(sk, mix(g_sky_hor.rgb * 0.3, nc * 0.9 * step(0.5, hash1(floor(az * 1.7) + 9.0)), g_night), b * 0.8);
 	}
-	vec3 c = COLOR.rgb;
+	vec3 c = vcol.rgb;
 	vec3 em = vec3(0.0);
 	float ro = 0.6;
-	float me = 0.0;
+	float sp = 0.5;
 	if (reg == 0 || reg == 11) {
 		c = reg == 0 ? paint.rgb : paint2.rgb;
-		float fr = 0.05 + 0.75 * pow(1.0 - nv, 4.0);
-		c = mix(c, c * 0.55, pow(1.0 - nv, 2.0) * 0.5);
-		float dirt = texture(noise_tex, lp.zy * 0.4 + lp.x).r;
-		c = mix(c, vec3(0.05), fx.y * smoothstep(0.35, 0.65, dirt) * 0.85);
+		if (reg == 0 && vcol.a < 0.9) { // faixa de outra cor: portas da polícia, saia-e-blusa, madeira
+			bool in_ = lp.z > vcol.r * 8.0 - 4.0 && lp.z < vcol.g * 8.0 - 4.0;
+			float yl = lp.y - vcol.b * 3.0;
+			if (vcol.a < 0.4) { c = yl > 0.0 ? paint2.rgb : c; }
+			else if (vcol.a < 0.6) { c = in_ && yl < 0.0 ? paint2.rgb : c; }
+			else if (in_ && yl < 0.0 && lp.y > 0.42) {
+				float g = texture(noise_tex, lp.zy * vec2(0.25, 3.5)).r;
+				float fr_ = step(0.44, abs(fract(lp.z * 1.25) - 0.5)) + step(-0.05, yl) + step(lp.y, 0.47);
+				c = mix(vec3(0.20, 0.075, 0.025), vec3(0.42, 0.20, 0.07), g) * (fr_ > 0.5 ? 1.7 : 0.8);
+			}
+		}
+		float fr = 0.045 + 0.80 * pow(1.0 - nv, 5.0);
+		// metálico: mais claro de frente, mais fundo de lado; poeira junto ao chão
+		c = mix(c * 1.12, c * 0.50, pow(1.0 - nv, 1.6) * 0.75);
+		if (detailed) {
+			float dirt = texture(noise_tex, lp.zy * vec2(0.35, 0.5) + lp.x * 0.3).r;
+			float dust_ = smoothstep(0.62, 0.20, lp.y) * smoothstep(0.25, 0.75, dirt + 0.15) * 0.55;
+			c = mix(c, vec3(0.16, 0.13, 0.10), dust_);
+			fr *= 1.0 - dust_;
+			c = mix(c, vec3(0.045, 0.04, 0.035), fx.y * smoothstep(0.35, 0.65, dirt) * 0.85);
+		}
 		em = sk * fr * (1.0 - fx.y * 0.8);
-		ro = 0.28;
+		ro = 0.24;
+		sp = 0.6;
 	} else if (reg == 1) {
-		c = vec3(0.015, 0.02, 0.025);
-		em = sk * (0.16 + 0.7 * pow(1.0 - nv, 4.0));
-		ro = 0.1;
-	} else if (reg == 2 || reg == 6 || reg >= 12) {
-		c = reg == 2 ? vec3(0.022) : vec3(0.014);
-		em = sk * 0.03;
-		ro = 0.7;
-	} else if (reg == 3 || reg == 7) {
-		c = vec3(0.55);
-		em = sk * 0.45;
-		ro = 0.25;
+		c = vec3(0.010, 0.012, 0.014);
+		float fr = 0.09 + 0.86 * pow(1.0 - nv, 4.0);
+		if (detailed && vcol.a < 0.9) {
+			vec3 ld = normalize(lp - lcam);
+			em = cabin(lp, ld, vcol.rgb, ctr, -v) * vec3(0.66, 0.72, 0.70) * (1.0 - fr) + sk * fr;
+		} else {
+			em = sk * (0.13 + 0.75 * pow(1.0 - nv, 4.0));
+		}
+		// trinca com dano
+		em += vec3(0.35) * step(0.93, fract(texture(noise_tex, lp.zy * 0.9 + lp.x).r * 9.0)) * step(0.35, fx.y);
+		ro = 0.06;
+	} else if (reg == 2 || reg >= 12 && reg <= 13) {
+		c = reg == 2 ? vec3(0.026) : vec3(0.014);
+		em = sk * (0.02 + 0.16 * pow(1.0 - nv, 4.0));
+		ro = 0.55;
+	} else if (reg == 6) {
+		c = vec3(0.020);
+		if (detailed) {
+			vec2 p = lp.yz - ctr.yx;
+			float rad = length(p) / max(ctr.y, 0.1);
+			float an = atan(p.x, p.y) * 9.0;
+			float tread = smoothstep(0.945, 0.965, rad);
+			float gx = abs(fract(lp.x * 17.0) - 0.5);
+			float groove = max(step(0.41, gx), step(0.40, abs(fract(an + abs(gx) * 0.8 * sign(lp.x)) - 0.5)));
+			c = mix(c * (1.0 + 0.8 * step(0.45, abs(fract(rad * 26.0) - 0.5))), mix(vec3(0.030), vec3(0.004), groove), tread);
+			c = mix(c, vec3(0.10, 0.085, 0.07), 0.16 * texture(noise_tex, p * 0.7).r);
+		}
+		ro = 0.88;
+		sp = 0.2;
+	} else if (reg == 3) {
+		c = vec3(0.42) * vcol.rgb;
+		em = sk * mix(0.62, 0.95, pow(1.0 - nv, 3.0)) * vcol.rgb;
+		ro = 0.14;
+		sp = 0.8;
+	} else if (reg == 7) {
+		c = vec3(0.50) * vcol.rgb;
+		em = sk * mix(0.36, 0.7, pow(1.0 - nv, 3.0)) * vcol.rgb;
+		ro = 0.26;
+		sp = 0.7;
+	} else if (reg == 15) {
+		vec2 p = lp.yz - ctr.yx;
+		float rad = length(p) * 90.0;
+		float hole = step(0.80, abs(fract(atan(p.x, p.y) * 2.865 + rad * 0.09) * 2.0 - 1.0)) * step(0.55, abs(fract(rad * 0.24) * 2.0 - 1.0));
+		c = mix(vec3(0.22, 0.21, 0.20) * (0.85 + 0.3 * fract(rad)), vec3(0.01), hole);
+		em = sk * 0.10 * (1.0 - hole);
+		ro = 0.35;
+	} else if (reg == 16) {
+		em = sk * 0.06;
+		ro = 0.35;
+	} else if (reg == 17) {
+		c = vec3(0.004);
+		ro = 0.95;
+		sp = 0.05;
 	} else if (reg == 4) {
-		c = vec3(0.8);
-		em = vec3(1.0, 0.93, 0.78) * (0.12 + state.z * 3.0);
+		c = vec3(0.55);
+		em = vec3(1.0, 0.93, 0.80) * state.z * 2.1 + sk * 0.42 + 0.04;
+		ro = 0.1;
 	} else if (reg == 5) {
-		c = vec3(0.35, 0.01, 0.01);
-		em = vec3(1.0, 0.03, 0.02) * (0.08 + state.z * 0.9 + state.w * 2.2);
+		float cell = 0.72 + 0.28 * step(0.18, fract(lp.x * 42.0)) * step(0.18, fract(lp.y * 42.0));
+		c = vec3(0.34, 0.008, 0.010) * cell;
+		em = vec3(1.0, 0.035, 0.02) * (0.05 + state.z * 0.85 + state.w * 1.9) * cell + sk * (0.05 + 0.5 * pow(1.0 - nv, 4.0));
+		ro = 0.15;
+	} else if (reg == 18) {
+		c = vec3(0.55, 0.20, 0.01);
+		em = vec3(1.0, 0.42, 0.04) * (0.05 + state.z * 0.55) + sk * 0.06;
+		ro = 0.2;
 	} else if (reg == 9) {
 		c = vec3(0.4, 0.02, 0.02);
-		em = vec3(1.0, 0.04, 0.05) * fx.x * 4.0 * step(0.5, fract(g_time * 2.6));
+		em = vec3(1.0, 0.04, 0.05) * fx.x * 2.0 * step(0.5, fract(g_time * 2.6)) + sk * 0.08;
 	} else if (reg == 10) {
 		c = vec3(0.02, 0.05, 0.4);
-		em = vec3(0.05, 0.2, 1.0) * fx.x * 4.0 * step(0.5, fract(g_time * 2.6 + 0.5));
+		em = vec3(0.05, 0.2, 1.0) * fx.x * 2.0 * step(0.5, fract(g_time * 2.6 + 0.5)) + sk * 0.08;
+	} else if (reg == 14) { // placa padrão Mercosul: 7 caracteres do atlas, tarja azul
+		float id = 48.0 + floor(hash2(paint.rb * 57.0 + paint.g * 13.0) * 15.99);
+		float t = UV.y > 0.24 ? texture(sign_tex, (vec2(mod(id, 4.0), floor(id / 4.0)) + clamp(vec2(UV.x * 0.92 + 0.04, (UV.y - 0.24) / 0.76), 0.02, 0.98)) / vec2(4.0, 16.0)).r : 0.0;
+		float w = fwidth(t) + 0.03;
+		c = mix(vec3(0.62), vec3(0.015), smoothstep(0.5 - w, 0.5 + w, t));
+		c = UV.y < 0.22 ? vec3(0.01, 0.05, 0.32) : c;
+		em = c * 0.35 * state.z * g_night;
+		ro = 0.45;
+	} else if (reg == 20) {
+		vec2 p = (abs(n.y) > 0.7 ? lp.xz : lp.xy) * vec2(34.0, 34.0);
+		p.x += step(1.0, mod(p.y, 2.0)) * 0.5;
+		vec2 f = abs(fract(p) - 0.5);
+		float fw = clamp(fwidth(p.y) * 1.5, 0.0, 1.0);
+		float bar = mix(smoothstep(0.30, 0.38, max(f.x, f.y)), 0.4, fw);
+		c = mix(vec3(0.004), vec3(0.045), bar);
+		em = sk * 0.07 * bar;
+		ro = 0.45;
+	} else if (reg == 21) {
+		float t = texture(sign_tex, UV).r;
+		float w = fwidth(t) + 0.02;
+		float k = smoothstep(0.5 - w, 0.5 + w, t);
+		vec3 ink = vcol.rgb;
+		if (vcol.a < 0.15) { c = vec3(0.01); em = ink * k * 1.4; }
+		else if (vcol.a < 0.3) { c = mix(vec3(0.85, 0.80, 0.55), ink, k); em = c * (1.0 - k) * (0.1 + 0.9 * state.z); }
+		else {
+			c = mix(vcol.a < 0.55 ? paint.rgb : paint2.rgb, ink, k);
+			em = sk * (0.04 + 0.6 * pow(1.0 - nv, 5.0));
+			ro = 0.28;
+		}
+	} else if (reg == 8) {
+		int id = det_id(vcol.a);
+		if (detailed && id >= 0) {
+			vec2 uv;
+			vec3 t;
+			vec3 b;
+			det_axis(lp, wn, uv, t, b);
+			uv *= DET_S[id] * 2.0;
+			c *= det_tone(uv, float(id));
+			n = det_bend(n, t, b, det_xy(uv, float(id)), 0.16);
+			NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+		}
+		ro = 0.7;
+		sp = 0.3;
 	}
 	ALBEDO = c;
 	EMISSION = em + c * vec3(0.04, 0.04, 0.09) * g_night;
 	ROUGHNESS = ro;
-	METALLIC = me;
-	SPECULAR = 0.5;
+	METALLIC = 0.0;
+	SPECULAR = sp;
 }

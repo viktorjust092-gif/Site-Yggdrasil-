@@ -268,7 +268,8 @@ func _drive(dt: float, ctl: bool) -> void:
 			Sfx.play("horn", v.global_position, 0.0, 0.85 if v.mass > 2000.0 else 1.0)
 			G.pop.alarm(v.global_position, 9.0, false)
 	if ctl and Input.is_action_just_pressed("radio"): G.hint.emit(Sfx.next_station())
-	vis.pose(dt, "ride" if v.is_moto or v.kind == "jet" else "sit", 0.0, 0.0, v.steer)
+	vis.grips = v.grips()
+	vis.pose(dt, v.seat_pose(), 0.0, 0.0, v.steer)
 	# derrapagem: marcas e fumaça
 	if not v.is_boat:
 		var sk := v.slip > 3.2 and v.grounded >= 2

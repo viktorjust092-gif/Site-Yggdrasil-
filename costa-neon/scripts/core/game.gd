@@ -11,12 +11,12 @@ enum S { MENU, PLAY, PAUSE, DEAD }
 
 const SAVE := "user://gangster_city.cfg"
 const PRESETS := {
-	true: {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true},
-	false: {reflections = false, glow = false, beams = false, shadows = 0, scale = 0.65, radius = 1, grade = false, probe = false},
+	true: {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true, blur = true, detail = true},
+	false: {reflections = false, glow = false, beams = false, shadows = 0, scale = 0.65, radius = 1, grade = false, probe = false, blur = false, detail = false},
 }
 
 var ultra := true
-var opt := {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true,
+var opt := {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true, blur = true, detail = true, blur_k = 1.0,
 	dynamic_res = true, touch = false, show_fps = false, sens = 1.0, volume = 0.8, music = 0.6, vibrate = true, invert_y = false, day_minutes = 24.0}
 var state := S.MENU
 var money := 250
@@ -45,6 +45,9 @@ var secret_sys: Node
 var places: Node
 var fx: Node
 var life: Node
+var lens: Node
+var near
+var light_pool: Node
 var hud: Node
 var menu: Node
 var touch_ui: Node

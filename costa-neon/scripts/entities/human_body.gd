@@ -4,8 +4,12 @@ extends MeshInstance3D
 ## a GPU dobra os membros no vertex shader (human.gdshader), dispensando Skeleton3D.
 
 static var meshes: Array[ArrayMesh] = []
+static var all: Array[HumanBody] = []
 
-const SKINS: Array[Color] = [Color("f0c8a4"), Color("d9a37c"), Color("b67a52"), Color("8a5636"), Color("5e3a26"), Color("e3b48e")]
+var fem := false
+var hd := false
+
+const SKINS: Array[Color] = [Color("f0c8a4"), Color("d9a37c"), Color("b67a52"), Color("96613f"), Color("805642"), Color("e3b48e")]
 const HAIRS: Array[Color] = [Color("17100c"), Color("3a2416"), Color("6e4522"), Color("c79a4e"), Color("8c2f1c"), Color("d8d4cc"), Color("e0489a")]
 
 var upper := Vector4.ZERO
@@ -19,6 +23,7 @@ var gun: MeshInstance3D
 static func build_meshes() -> void:
 	if meshes.is_empty():
 		meshes = [_build(false), _build(true)]
+		HumanHD.build()
 
 static func _part(b: MB, from: int, part: int, joint: float) -> void:
 	for i in range(from, b.v.size()):
@@ -74,10 +79,22 @@ static func _build(fem: bool) -> ArrayMesh:
 		_part(b, s, side + 3, 0.5)
 	return b.commit(Mats.m.human)
 
-func _init(fem := false) -> void:
+func _init(f := false) -> void:
 	build_meshes()
-	mesh = meshes[1 if fem else 0]
+	set_sex(f)
 	custom_aabb = AABB(Vector3(-1.1, -0.3, -1.1), Vector3(2.2, 2.6, 2.2))
+
+func _enter_tree() -> void: all.append(self)
+func _exit_tree() -> void: all.erase(self)
+
+func set_sex(f: bool) -> void:
+	fem = f
+	mesh = (HumanHD.meshes if hd else meshes)[1 if f else 0]
+
+func set_hd(on: bool) -> void:
+	if on == hd: return
+	hd = on
+	set_sex(fem)
 
 func colors(skin: Color, shirt: Color, pants: Color, hair: Color) -> void:
 	set_instance_shader_parameter("skin", skin)
@@ -86,7 +103,7 @@ func colors(skin: Color, shirt: Color, pants: Color, hair: Color) -> void:
 	set_instance_shader_parameter("hair", hair)
 
 func randomize_look(r: RandomNumberGenerator) -> void:
-	mesh = meshes[r.randi() % 2]
+	set_sex(r.randi() % 2 == 1)
 	colors(SKINS[r.randi() % SKINS.size()], Color.from_hsv(r.randf(), r.randf_range(0.35, 0.9), r.randf_range(0.5, 1.0)),
 		Color.from_hsv(r.randf_range(0.5, 0.7) if r.randf() < 0.6 else r.randf(), r.randf_range(0.1, 0.6), r.randf_range(0.12, 0.75)), HAIRS[r.randi() % HAIRS.size()])
 	var h := r.randf_range(0.90, 1.09)
@@ -116,7 +133,7 @@ func make_accessories() -> void:
 		acc.append(m)
 
 func apply_style(s: Dictionary) -> void:
-	mesh = meshes[s.corpo]
+	set_sex(s.corpo == 1)
 	colors(s.pele, s.camisa, s.calca, s.cabelo)
 	dress(s.estampa, s.manga, s.bermuda, s.porte, s.camisa2, s.tenis)
 	for i in acc.size():
@@ -194,6 +211,18 @@ static func _acc_mesh(kind: String, v: int) -> ArrayMesh:
 
 func hit_flash() -> void: flash = 1.0
 
+var grips := PackedVector3Array() ## alvos das mãos (E, D) no espaço do corpo; vazio = pose padrão
+
+## resolve ombro e cotovelo no plano lateral para a mão alcançar o alvo, já com o tronco inclinado
+func _reach(tg: Vector3, lean: float, lift: float) -> Vector2:
+	const A := 0.29
+	const B := 0.31
+	var s := Vector2(0.94 + lift + 0.48 * cos(lean), -0.48 * sin(lean))
+	var d := Vector2(tg.y, tg.z) - s
+	var n := clampf(d.length(), 0.12, A + B - 0.012)
+	var e := PI - acos(clampf((A * A + B * B - n * n) / (2.0 * A * B), -1.0, 1.0))
+	return Vector2(atan2(-d.y, -d.x) - asin(clampf(B * sin(e) / n, -1.0, 1.0)) + lean, e)
+
 func _to(u: Vector4, l: Vector4, b: Vector4, k: Vector4, f: float) -> void:
 	upper = upper.lerp(u, f)
 	lower = lower.lerp(l, f)
@@ -252,6 +281,10 @@ func pose(dt: float, kind: String, speed := 0.0, pitch := 0.0, extra := 0.0) -> 
 			u = Vector4(1.15 + extra * 0.25, 1.15 - extra * 0.25, 1.45, 1.45)
 			l = Vector4(0.35, 0.35, 1.25, 1.25)
 			b = Vector4(-0.10, 0, -0.72, 0.06)
+		"sitlow": # conversíveis: pernas esticadas sob o painel
+			u = Vector4(1.12 + extra * 0.25, 1.12 - extra * 0.25, 1.46, 1.46)
+			l = Vector4(0.42, 0.42, 0.42, 0.42)
+			b = Vector4(-0.12, 0, -0.72, 0.02)
 		"ride":
 			u = Vector4(1.12, 1.12, 1.05, 1.05); l = Vector4(0.25, 0.25, 1.55, 1.55)
 			b = Vector4(0.42, 0, -0.80, 0.14); k = Vector4(0, 0.35, 0, 0.26)
@@ -267,6 +300,12 @@ func pose(dt: float, kind: String, speed := 0.0, pitch := 0.0, extra := 0.0) -> 
 			u.x = 0.6 + sin(t) * 0.35; l.x = 1.2 + cos(t * 1.3) * 0.3
 		"cuff":
 			u = Vector4(2.6, 2.6, 0, 0); l = Vector4(0.9, 0.9, 0, 0); b.w = 0.2
+	if grips.size() == 2 and kind in ["ride", "sit", "sitlow"]:
+		for i in 2:
+			var a := _reach(grips[i], b.x, b.z)
+			u[i] = a.x
+			l[i] = a.y
+		b.w = asin(clampf((absf(grips[0].x) - 0.207) / 0.58, -0.25, 0.5))
 	flash = move_toward(flash, 0.0, dt * 5.0)
 	_to(u, l, b, k, f)
 	look.z = flash

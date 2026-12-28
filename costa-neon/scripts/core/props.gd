@@ -276,16 +276,16 @@ static func _umbrella() -> ArrayMesh:
 	b.quad(Vector3(1.08, 0.32, -0.42), Vector3(1.72, 0.32, -0.42), Vector3(1.72, 0.83, -0.97), Vector3(1.08, 0.83, -0.97), Vector3(0, -0.7, -0.7))
 	return _p(b)
 
-## cone unitário aberto: origem em 0, aponta para -Y, raio 1 e altura 1
+## cone unitário: origem em 0, aponta para -Y, raio 1 e altura 1, com a base fechada
 static func _cone_beam(k: int) -> ArrayMesh:
 	var b := MB.new()
 	for q in k:
 		var a0 := TAU * q / k; var a1 := TAU * (q + 1) / k
 		var d0 := Vector3(cos(a0), 0, sin(a0)); var d1 := Vector3(cos(a1), 0, sin(a1))
-		var i := b.vert(d0 * 0.04, d0, Vector2(0, 0)); b.vert(d1 * 0.04, d1, Vector2(0, 0))
-		b.vert(d1 - Vector3.UP * 0.5 - d1 * 0.48, d1, Vector2(0, 0.5)); b.vert(d0 - Vector3.UP * 0.5 - d0 * 0.48, d0, Vector2(0, 0.5))
-		b.vert(d1 - Vector3.UP, d1, Vector2(0, 1)); b.vert(d0 - Vector3.UP, d0, Vector2(0, 1))
-		b.tri_i(i, i + 1, i + 2); b.tri_i(i, i + 2, i + 3); b.tri_i(i + 3, i + 2, i + 4); b.tri_i(i + 3, i + 4, i + 5)
+		var i := b.vert(d0 * 0.04, d0); b.vert(d1 * 0.04, d1)
+		b.vert(d1 - Vector3.UP, d1); b.vert(d0 - Vector3.UP, d0)
+		b.tri_i(i, i + 1, i + 2); b.tri_i(i, i + 2, i + 3)
+		b.tri(-Vector3.UP, d0 - Vector3.UP, d1 - Vector3.UP, Vector3.DOWN)
 	return b.commit(Mats.m.beam)
 
 static func _flat_quad() -> ArrayMesh:

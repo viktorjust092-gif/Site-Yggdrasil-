@@ -8,6 +8,8 @@ var key: Vector2i
 var tris := 0
 var parked: Array = []
 var has_ground := false
+var lamps := PackedVector3Array() ## lâmpadas de poste, usadas pelo LightPool
+var neons: Array = []             ## [posição, cor] dos letreiros
 
 func setup(d: ChunkData) -> void:
 	data = d
@@ -45,6 +47,7 @@ func step() -> bool:
 					"beam": _mm("cone_beam", b, 16, 0.0, 190.0, false, Mats.m.beam_mm, true)
 					"pool": _mm("quad", b, 16, 0.0, 240.0, false, Mats.m.pool, true)
 					"halo": _mm("bquad", b, 16, 0.0, 420.0, false, Mats.m.halo, true)
+			_lights(data.glows)
 			parked = data.parking
 			data = null
 			return true
@@ -76,6 +79,13 @@ func _mm(mesh: String, buf: PackedFloat32Array, stride: int, vbeg: float, vend: 
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(mi)
+
+func _lights(g: Dictionary) -> void:
+	var b: PackedFloat32Array = g.get("beam", PackedFloat32Array())
+	for i in range(0, b.size(), 16): lamps.append(Vector3(b[i + 3], b[i + 7], b[i + 11]))
+	b = g.get("halo", PackedFloat32Array())
+	for i in range(0, b.size(), 16):
+		if b[i] > 3.0 and b[i] < 24.0: neons.append([Vector3(b[i + 3], b[i + 7], b[i + 11]), Color(b[i + 12], b[i + 13], b[i + 14])])
 
 func _collision() -> void:
 	if data.cols.is_empty() and data.faces.is_empty(): return

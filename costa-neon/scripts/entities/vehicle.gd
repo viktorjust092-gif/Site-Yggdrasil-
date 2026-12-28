@@ -19,6 +19,7 @@ var is_cop := false
 var is_boat := false
 var is_moto := false
 var is_air := false
+var hd := false
 var lift := 0.0               ## comando de subida (aeronaves)
 var spool := 0.0              ## rotação do motor 0..1
 var gun_cd := 0.0
@@ -75,11 +76,11 @@ func _init() -> void:
 	beams.visibility_range_end = 130.0
 	add_child(beams)
 	beams.set_instance_shader_parameter("beam_color", Color(1.0, 0.92, 0.72))
-	beams.set_instance_shader_parameter("strength", 0.30)
+	beams.set_instance_shader_parameter("strength", 0.42)
 	beams.set_instance_shader_parameter("night_only", 1.0)
 	pool = MeshInstance3D.new()
 	pool.mesh = Props.mesh.quad
-	pool.material_override = Mats.m.pool
+	pool.material_override = Mats.m.pool_car
 	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pool.visibility_range_end = 130.0
 	pool.scale = Vector3(7, 1, 15)
@@ -108,6 +109,7 @@ func setup(k: String, color := Color.TRANSPARENT) -> void:
 	vis.visibility_range_end = 1500.0 if is_air else 300.0
 	physics_material_override.friction = (0.5 if spec.has("heli") else 0.02) if is_air else 0.25
 	vis.mesh = CarMesh.get_mesh(k)
+	hd = false
 	mass = spec.mass
 	var c := color if color.a > 0.0 else PAINTS[randi() % PAINTS.size()]
 	if is_cop: c = Color("0c1230")
@@ -139,8 +141,17 @@ func setup(k: String, color := Color.TRANSPARENT) -> void:
 	vis.position = Vector3.ZERO
 	vis.rotation = Vector3.ZERO
 	beams.position = Vector3(0, spec.get("nose", 0.8) - 0.08, -spec.l * 0.5 - 0.02)
+	beams.set_instance_shader_parameter("floor_h", beams.position.y)
 	pool.position = Vector3(0, 0.07, -spec.l * 0.5 - 8.0)
 	reset_state()
+
+func set_hd(on: bool) -> bool: ## malha de perto; falso enquanto ainda está sendo montada
+	if on == hd: return hd
+	var m := CarMesh.hd(kind) if on else CarMesh.get_mesh(kind)
+	if m == null: return false
+	vis.mesh = m
+	hd = on
+	return hd
 
 func reset_state() -> void:
 	hp = 100.0
@@ -177,7 +188,8 @@ func show_driver(v: bool, r: RandomNumberGenerator = null) -> void:
 			driver_vis.position = seat()
 			if r: driver_vis.randomize_look(r)
 			driver_vis.scale = Vector3.ONE * 0.92
-			driver_vis.pose(1.0, "ride" if is_moto or kind == "jet" else "sit")
+			driver_vis.grips = grips()
+			driver_vis.pose(1.0, seat_pose())
 
 func seat() -> Vector3:
 	if is_moto: return Vector3(0, 0.66 - (0.14 if "chopper" in spec.fl else 0.0), 0.34)
@@ -185,7 +197,26 @@ func seat() -> Vector3:
 	if is_air: return Vector3(-0.22 * spec.w if spec.w > 1.5 else 0.0, spec.roof * 0.22, -spec.l * (0.17 if spec.has("heli") else 0.2))
 	if is_boat: return Vector3(-0.45 * spec.w / 2.4, 0.98, 1.0 + spec.l * 0.5 - 3.6)
 	if spec.has("big"): return Vector3(-spec.w * 0.24, 1.05, -spec.l * 0.5 + 0.95)
-	return Vector3(-0.38, (minf(spec.belt - 0.62, spec.roof - 1.16) if not spec.open else spec.belt - 0.40) + (0.12 if spec.geo in ["suv", "van", "pickup"] else 0.0), spec.c1 + (0.52 if spec.open else 0.45))
+	return CarHD.seat_pos(spec)
+
+## onde as mãos do condutor seguram (espaço do corpo sentado, escala 0,92); vazio = pose padrão
+func grips() -> PackedVector3Array:
+	var o := PackedVector3Array()
+	var se := seat()
+	if is_moto:
+		var b := HDParts.bar_pos(spec)
+		for sg: float in [-1.0, 1.0]:
+			var p := Vector3(0.335 * sg, 0.045, 0.10)
+			o.append((b + Vector3(p.x * cos(st) + p.z * sin(st), p.y, -p.x * sin(st) + p.z * cos(st)) - se) / 0.92)
+	elif spec.get("open", false) and not is_boat and not is_air:
+		var ax := Vector3(0, sin(0.42), cos(0.42))
+		for sg: float in [-1.0, 1.0]:
+			o.append((Vector3(0, 0.545, -0.50) + Basis(ax, clampf(st * 1.8, -1.0, 1.0)) * Vector3(0.17 * sg, 0.045, 0.02)) / 0.92)
+	return o
+
+func seat_pose() -> String:
+	if is_moto or kind == "jet": return "ride"
+	return "sitlow" if spec.get("open", false) and not is_boat and not is_air else "sit"
 
 func door() -> Vector3:
 	return global_transform * Vector3(-spec.w * 0.5 - 0.75, 0.2, 0.2)
@@ -221,7 +252,7 @@ func _process(dt: float) -> void:
 
 func _push_state() -> void:
 	vis.set_instance_shader_parameter("state", Vector4(spin, st, 1.0 if lights and not dead else 0.0, clampf(brake, 0.0, 1.0)))
-	vis.set_instance_shader_parameter("fx", Vector4(1.0 if siren else 0.0, 1.0 if dead else clampf((70.0 - hp) / 100.0, 0.0, 0.7), _susp, 0))
+	vis.set_instance_shader_parameter("fx", Vector4(1.0 if siren else 0.0, 1.0 if dead else clampf((70.0 - hp) / 100.0, 0.0, 0.7), _susp, 1.0 if driver or npc_driver else 0.0))
 
 func _physics_process(dt: float) -> void:
 	if mode != M.DYN: return

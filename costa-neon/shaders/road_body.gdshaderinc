@@ -2,8 +2,8 @@
 // COLOR.r = tem faixas, COLOR.g = meia largura/10, COLOR.ba = direção da via
 #include "common.gdshaderinc"
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
-uniform sampler2D normal_tex : hint_normal, repeat_enable, filter_linear_mipmap;
-uniform sampler2D rough_tex : repeat_enable, filter_linear_mipmap;
+#include "detail.gdshaderinc"
+uniform bool detailed = true;
 varying vec3 wp;
 varying flat vec2 rdir;
 
@@ -57,8 +57,11 @@ void fragment() {
 	float hw = COLOR.g * 10.0;
 	float n1 = texture(noise_tex, wp.xz * 0.013).r;
 	float n2 = texture(noise_tex, wp.xz * 0.11 + 0.37).r;
-	float fine = texture(rough_tex, wp.xz * 0.45).r;
-	vec3 col = mix(vec3(0.052, 0.053, 0.060), vec3(0.105, 0.102, 0.104), n2 * 0.6 + fine * 0.4);
+	vec2 duv = wp.xz * 0.4;
+	float tone = detailed ? det_tone(duv, D_ASFALTO) : 1.0;
+	vec2 dn = detailed ? det_xy(duv, D_ASFALTO) : vec2(0.0);
+	float fine = clamp(tone * 0.5, 0.0, 1.0);
+	vec3 col = mix(vec3(0.072, 0.073, 0.080), vec3(0.150, 0.146, 0.146), n2) * tone;
 	// remendos retangulares
 	vec2 pc = floor(vec2(UV.x / 3.5, UV.y / 9.0));
 	float ph = hash2(pc + floor(wp.xz / 240.0));
@@ -82,23 +85,44 @@ void fragment() {
 		pcol = mix(vec3(0.70, 0.70, 0.68), vec3(0.78, 0.52, 0.07), step(0.5, yel));
 	}
 	paint *= 0.6 + 0.4 * smoothstep(0.25, 0.6, n2);
+	paint *= smoothstep(0.42, 0.62, tone); // a tinta falha nas trincas e entre a brita
 	col = mix(col, pcol, paint);
-	ROUGHNESS = mix(0.82, 0.62, fine);
+	float bump = mix(0.75, 0.40, paint);
+	// tampas de bueiro no eixo das faixas e grelhas junto ao meio-fio
+	if (COLOR.r > 0.5) {
+		float row = floor(UV.y / 34.0);
+		float hh = hash2(vec2(row, floor(wp.x / 480.0) * 3.0 + floor(wp.z / 480.0)));
+		vec2 mp = vec2(abs(lat) - 1.8, (fract(UV.y / 34.0) - 0.3 - 0.4 * hh) * 34.0);
+		float mr = length(mp);
+		if (mr < 0.46 && sign(lat) == sign(hh - 0.5) && dcross > 8.0) {
+			vec2 q = abs(fract(mp * 9.0) - 0.5);
+			float plate = smoothstep(0.40, 0.385, mr);
+			float grid = step(0.32, max(q.x, q.y)) * smoothstep(0.34, 0.33, mr);
+			col = mix(vec3(0.02), vec3(0.17, 0.155, 0.14) * (0.65 + 0.5 * grid) * (0.7 + 0.5 * n2), plate);
+			dn = mix(normalize(mp + 0.0001) * smoothstep(0.03, 0.0, abs(mr - 0.42)), (fract(mp * 9.0) - 0.5) * grid * 0.6, plate);
+			bump = 1.0;
+		}
+		vec2 gp = vec2(abs(lat) - (hw - 0.28), (fract(UV.y / 27.0) - 0.5) * 27.0);
+		if (abs(gp.x) < 0.24 && abs(gp.y) < 0.45 && dcross > 8.0) {
+			float bar = step(0.42, fract(gp.y * 9.0));
+			col = mix(vec3(0.004), vec3(0.13, 0.12, 0.115), max(bar, step(0.19, abs(gp.x)) + step(0.41, abs(gp.y))));
+			dn = vec2(0.0);
+		}
+	}
+	ROUGHNESS = mix(0.84, 0.62, fine);
 	SPECULAR = 0.35;
-	NORMAL_MAP = texture(normal_tex, wp.xz * 0.45).rgb;
-	NORMAL_MAP_DEPTH = 0.55;
 #ifdef WET
 	float gutter = smoothstep(hw - 2.2, hw, abs(lat)) * 0.14 * COLOR.r;
 	float wt = g_wet * mix(0.22, 1.0, smoothstep(0.06, 0.2, UV2.y)); // rodovia e pista drenam melhor
 	float pud = smoothstep(0.60, 0.68, n1 * 0.72 + n2 * 0.26 + gutter + wt * 0.14) * step(0.05, g_wet) * mix(0.35, 1.0, smoothstep(0.06, 0.2, UV2.y));
 	float damp = wt * smoothstep(0.32, 0.66, n1 + n2 * 0.3);
-	col *= mix(1.0, 0.55, max(damp, pud));
+	col *= mix(1.0, 0.60, max(damp, pud));
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - wp);
-	vec2 nn = texture(normal_tex, wp.xz * 0.45).rg * 2.0 - 1.0;
-	vec2 rip = texture(normal_tex, wp.xz * 0.08 + g_time * 0.02).rg * 2.0 - 1.0;
+	vec2 rp = wp.xz * 0.9 + n2 * 2.0;
+	vec2 rip = vec2(sin(rp.x * 3.1 + g_time * 1.3) + sin(rp.y * 4.3 - g_time), cos(rp.y * 2.9 + g_time * 1.1) + sin(rp.x * 5.1 + g_time * 0.7)) * 0.5;
 	float dist = length(CAMERA_POSITION_WORLD - wp);
 	float nk = 1.0 / (1.0 + dist * 0.05);
-	vec3 nrm = normalize(vec3(mix(nn * 0.22 * nk, rip * 0.018, pud), 1.0)).xzy;
+	vec3 nrm = normalize(vec3(mix(vec2(dn.x, -dn.y) * 0.20 * nk, rip * 0.016, pud), 1.0)).xzy;
 	vec3 r = reflect(-view_w, nrm);
 	r.y = abs(r.y);
 	float nv = clamp(view_w.y, 0.0, 1.0);
@@ -107,7 +131,9 @@ void fragment() {
 	float k = max(pud * 0.95, damp * 0.36) * g_reflect;
 	EMISSION = refl * fres * k;
 	ROUGHNESS = mix(ROUGHNESS, 0.12, pud * g_reflect);
-	NORMAL_MAP_DEPTH = mix(0.55, 0.03, pud);
+	bump *= 1.0 - pud * 0.96;
 #endif
+	// dn.y aponta para -Z do mundo
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(dn.x * bump, 1.0, -dn.y * bump)), 0.0)).xyz);
 	ALBEDO = col;
 }

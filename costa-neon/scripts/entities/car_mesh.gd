@@ -16,6 +16,40 @@ static func get_mesh(kind: String) -> ArrayMesh:
 		else: cache[kind] = _car(s, s.geo)
 	return cache[kind]
 
+static var hd_cache := {}
+static var hd_job := {}      ## tipo -> [tarefa, CarHD]
+
+## malha detalhada; null enquanto a thread trabalha. Barcos e aeronaves usam a malha única.
+static func hd(kind: String) -> ArrayMesh:
+	if hd_cache.has(kind): return hd_cache[kind]
+	var s: Dictionary = SPECS[kind]
+	if s.has("air") or s.has("boat"): return null
+	if not hd_job.has(kind):
+		if hd_job.size() < 2:
+			var c := CarHD.new()
+			hd_job[kind] = [WorkerThreadPool.add_task(c.build.bind(s)), c]
+		return null
+	if WorkerThreadPool.is_task_completed(hd_job[kind][0]): _hd_done(kind)
+	return hd_cache.get(kind)
+
+static func hd_now(kind: String) -> ArrayMesh: ## vitrine da loja: espera ficar pronta
+	if SPECS[kind].has("air") or SPECS[kind].has("boat"): return get_mesh(kind)
+	if not hd_cache.has(kind):
+		if not hd_job.has(kind):
+			var c := CarHD.new()
+			hd_job[kind] = [WorkerThreadPool.add_task(c.build.bind(SPECS[kind])), c]
+		_hd_done(kind)
+	return hd_cache[kind]
+
+static func _hd_done(kind: String) -> void:
+	WorkerThreadPool.wait_for_task_completion(hd_job[kind][0])
+	hd_cache[kind] = (hd_job[kind][1] as CarHD).commit()
+	hd_job.erase(kind)
+
+static func hd_finish() -> void: ## saída do jogo
+	for k: String in hd_job.keys(): WorkerThreadPool.wait_for_task_completion(hd_job[k][0])
+	hd_job.clear()
+
 static func _top(s: Dictionary, z: float) -> float:
 	var h: float = s.l * 0.5
 	var y: float
@@ -70,10 +104,6 @@ static func _car(s: Dictionary, kind: String) -> ArrayMesh:
 		var base := b.v.size()
 		for p in pts: b.vert(p, nn)
 		for i in range(1, pts.size() - 1): b.tri_i(base, base + i, base + i + 1)
-	if s.has("police"): # portas brancas
-		b.u2 = Vector2(11, 0)
-		for sg: float in [-1.0, 1.0]:
-			b.quad(Vector3(sg * (w + 0.012), 0.36, -0.62), Vector3(sg * (w + 0.012), 0.36, 0.80), Vector3(sg * (w * 0.975), s.belt - 0.08, 0.80), Vector3(sg * (w * 0.975), s.belt - 0.08, -0.62), Vector3(sg, 0.1, 0))
 	b.u2 = Vector2(2, 0) # assoalho e saias
 	b.box(Vector3(0, 0.36, 0), Vector3((w - 0.32) * 2, 0.32, s.l - 0.3))
 	for sg: float in [-1.0, 1.0]: b.box(Vector3(sg * (w - 0.10), 0.25, (s.zf + s.zr) * 0.5), Vector3(0.18, 0.10, s.zr - s.zf - ar * 2.0))
@@ -181,6 +211,7 @@ static func _car(s: Dictionary, kind: String) -> ArrayMesh:
 			b.u2 = Vector2(9, 0); b.box(Vector3(-0.32, y2 + 0.15, 0.2), Vector3(0.48, 0.11, 0.24))
 			b.u2 = Vector2(10, 0); b.box(Vector3(0.32, y2 + 0.15, 0.2), Vector3(0.48, 0.11, 0.24))
 	_wheels(b, s, w)
+	CarHD.tint(b, s)
 	return b.commit(Mats.m.car)
 
 static func _wheels(b: MB, s: Dictionary, w: float) -> void:
@@ -421,22 +452,22 @@ static func _boat(s: Dictionary) -> ArrayMesh:
 	return b.commit(Mats.m.car)
 
 ## dois cones de farol numa malha só, para -Z
-static func beams() -> ArrayMesh:
+static func beams() -> ArrayMesh: ## dois cones elípticos para -Z; UV.x = lado (ver light_beam.gdshader, kind 1)
 	if beam_mesh: return beam_mesh
 	var b := MB.new()
-	var k := 12
-	for sx: float in [-0.62, 0.62]:
+	var k := 14
+	for sg: float in [-1.0, 1.0]:
+		var ce := Vector3(sg * 1.24, -0.5, -11.0)
 		for q in k:
 			var a0 := TAU * q / k; var a1 := TAU * (q + 1) / k
 			var d0 := Vector3(cos(a0), sin(a0) * 0.6, 0); var d1 := Vector3(cos(a1), sin(a1) * 0.6, 0)
-			var pr: Array = [[0.0, 0.09, 0.0], [-3.5, 0.55, 0.3], [-11.0, 1.7, 1.0]]
-			for r in 2:
-				var y0: Array = pr[r]; var y1: Array = pr[r + 1]
-				var o0 := Vector3(sx, -y0[2] * 0.5, y0[0]); var o1 := Vector3(sx * (1.0 + y1[2]), -y1[2] * 0.5, y1[0])
-				var i := b.vert(o0 + d0 * y0[1], d0, Vector2(0, y0[2])); b.vert(o0 + d1 * y0[1], d1, Vector2(0, y0[2]))
-				b.vert(o1 + d1 * y1[1], d1, Vector2(0, y1[2])); b.vert(o1 + d0 * y1[1], d0, Vector2(0, y1[2]))
-				b.tri_i(i, i + 1, i + 2); b.tri_i(i, i + 2, i + 3)
-	beam_mesh = b.commit(Mats.m.beam)
+			b.u = Vector2(sg, 0)
+			var o := Vector3(sg * 0.62, 0, 0)
+			var i := b.vert(o + d0 * 0.068, d0); b.vert(o + d1 * 0.068, d1)
+			b.vert(ce + d1 * 1.7, d1); b.vert(ce + d0 * 1.7, d0)
+			b.tri_i(i, i + 1, i + 2); b.tri_i(i, i + 2, i + 3)
+			b.tri(ce, ce + d0 * 1.7, ce + d1 * 1.7, Vector3.FORWARD)
+	beam_mesh = b.commit(Mats.m.beam_car)
 	return beam_mesh
 
 # ---------------------------------------------------------------- aeronaves

@@ -12,6 +12,11 @@ var u := Vector2.ZERO
 var u2 := Vector2.ZERO
 var xf := Transform3D.IDENTITY
 
+## superfície da biblioteca de detalhes gravada no alfa da cor (-1 = lisa); a ordem é a de shaders/detail.gdshaderinc
+enum {REBOCO, TIJOLO, CONCRETO, PASTILHA, PEDRA, CORRUGADO, TELHA, PORTUGUESA, PLACAS, GRAMA, AREIA, ROCHA, ASFALTO, TECIDO, CASCA, FOLHAGEM, MADEIRA, CHAPA, COBOGO, TERRA}
+static func mat(k: Color, layer: int) -> Color:
+	return Color(k.r, k.g, k.b, 1.0 - (layer + 1) * 0.02)
+
 func vert(p: Vector3, nn: Vector3, uv_: Variant = null) -> int:
 	v.append(xf * p)
 	n.append((xf.basis * nn).normalized())
