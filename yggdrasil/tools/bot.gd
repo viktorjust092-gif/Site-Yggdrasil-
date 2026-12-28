@@ -575,3 +575,63 @@ func bolsao(_a) -> void:
 					preso_n += 1
 					print("  preso em ", p, " area ", vis.size())
 		print("reino ", r, " presos ", preso_n, "/", tot)
+
+## compara a imagem com e sem sombra e grava o mapa visto pelo sol. args: reino [qual]
+func luz(a) -> void:
+	await comeca(2, 30)
+	var r := int(a[0])
+	G.S.livre = 12
+	await j.carrega_em(Terra.centros[r] + Vector2(float(a[2]) if a.size() > 2 else 8.0, float(a[3]) if a.size() > 3 else 8.0), r)
+	if a.size() > 1:
+		G.op.qual = int(a[1])
+		j.aplica_op()
+	await esp(5)
+	await foto("luz%d_a" % r)
+	j.palco.vs.get_texture().get_image().save_png(out + "luz%d_m.png" % r)
+	if a.size() > 4:
+		G.sem["sombra"] = 1
+		await foto("luz%d_b" % r)
+	print("cena ", j.palco.vj.size, " g_sx ", j.palco.cs.global_position, " foco ", j.palco.foco)
+
+func tit(_a) -> void:
+	await esp(4)
+	await foto("ti_a")
+	j.palco.vs.get_texture().get_image().save_png(out + "ti_m.png")
+	print(j.palco.cs.global_transform, j.palco.foco, j.palco.cam.global_position)
+	G.sem["sombra"] = 1
+	await foto("ti_b")
+
+## custo de desenho: tempo medio de um quadro renderizado por CPU (bom comparativo de peso por pixel)
+func quadro(a) -> void:
+	await comeca(2, 30)
+	G.S.livre = 12
+	G.op.qual = int(a[1])
+	j.aplica_op()
+	await j.carrega_em(Terra.centros[int(a[0])] + Vector2(8, 8), int(a[0]))
+	await esp(2)
+	RenderingServer.render_loop_enabled = true
+	for i in 6:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	for i in 10:
+		await RenderingServer.frame_post_draw
+	print("QUADRO r%s q%s  %.0f ms  desenhos %d  triangulos %d  tex+buf MB %d" % [a[0], a[1], (Time.get_ticks_usec() - t0) / 10000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1e6)])
+	if a.size() < 3:
+		return
+	var P = j.palco
+	var off := func(x): return func(on): x.visible = on
+	var up := func(v): return func(on): v.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	var lista := {
+		"reflexo": up.call(P.rv), "ar": up.call(P.va), "sombra": up.call(P.vs), "hud": off.call(j.hud), "clima": off.call(P.clima), "halos": off.call(j.mundo.halos),
+		"brilho": func(on): P.env.glow_enabled = on, "filme": off.call(P.filme), "cena": up.call(P.vj),
+		"fx": off.call(j.fx), "chao": func(on): for b in j.mundo.blocos.values(): b.no.visible = on,
+		"props": func(on): for m in j.mundo.mms.values(): m.visible = on}
+	for k in lista:
+		lista[k].call(false)
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		t0 = Time.get_ticks_usec()
+		for i in 5:
+			await RenderingServer.frame_post_draw
+		print("QUADRO  sem ", k, "  ", (Time.get_ticks_usec() - t0) / 5000, " ms  desenhos ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+		lista[k].call(true)

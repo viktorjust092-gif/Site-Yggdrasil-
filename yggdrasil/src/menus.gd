@@ -46,7 +46,8 @@ func _ready() -> void:
 	vp.size = Vector2i(440, 600)
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(vp)
-	vp.msaa_3d = Viewport.MSAA_2X
+	vp.positional_shadow_atlas_size = 0
+	vp.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else Viewport.MSAA_2X
 	cen = Node3D.new()
 	vp.add_child(cen)
 	var c := Camera3D.new()
@@ -62,15 +63,10 @@ func _ready() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 1.3
 	c.environment = e
-	for d in [[Vector3(-.6,-.5,-.7), Color(1,.82,.6), 1.7], [Vector3(.8,-.2,.6), Color(.45,.6,1), 1.5]]:
-		var l := DirectionalLight3D.new()
-		l.light_color = d[1]
-		l.light_energy = d[2]
-		cen.add_child(l)
-		l.look_at_from_position(Vector3.ZERO, d[0])
 	mat = ShaderMaterial.new()
 	mat.shader = G.sh("criatura")
 	mat.set_shader_parameter("unico", true)
+	mat.set_shader_parameter("estudio", true)
 	bon = MeshInstance3D.new()
 	cen.add_child(bon)
 func _process(dt: float) -> void:
@@ -878,11 +874,13 @@ func _t_opcoes() -> void:
 		for i in vs.size():
 			h.add_child(bt(ns[i], func(): o[k] = vs[i]; salva.call(), 92, true, str(o[k]) == str(vs[i]) or (o[k] is float and absf(float(o[k]) - float(vs[i])) < .01)))
 	op.call("Qualidade gráfica", "qual", [0, 1, 2], ["Leve", "Média", "Alta"])
+	op.call("Quadros por segundo", "fps", [30, 60, 120], ["30", "60", "120"])
 	op.call("Música", "mus", [0.0, .35, .7, 1.0], ["Muda", "Baixa", "Média", "Alta"])
 	op.call("Efeitos sonoros", "sfx", [0.0, .4, .8, 1.0], ["Mudos", "Baixos", "Médios", "Altos"])
 	op.call("Distância da câmera", "zoom", [15.0, 18.5, 23.0], ["Perto", "Normal", "Longe"])
 	op.call("Números de dano", "num", [true, false], ["Sim", "Não"])
 	op.call("Desmanchar ao coletar", "filtro", [0, 1, 2, 3], ["Nada", "Comuns", "Mágicos", "Raros"])
+	l.add_child(lb("Vídeo: %s · cena em %dx%d · %d qps" % [G.chip(), j.palco.vj.size.x, j.palco.vj.size.y, Engine.get_frames_per_second()], 15, CINZA, null, true))
 	if not G.sem.is_empty():
 		l.add_child(lb("Alguns efeitos estão desligados porque o jogo fechou ao usá-los neste aparelho: %s." % ", ".join(G.sem.keys()), 17, CINZA, null, true))
 		l.add_child(bt("Religar tudo na próxima abertura", func(): G.esquece_quedas(); G.op.qual = 1; G.grava_op(); av = "Feche e abra o jogo para valer."; re(), 330))

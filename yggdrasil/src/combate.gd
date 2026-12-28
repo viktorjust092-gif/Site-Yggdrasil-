@@ -86,6 +86,11 @@ func modelo(tp: String) -> MultiMeshInstance3D:
 		i.multimesh.visible_instance_count = 0
 		i.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5))
 		add_child(i)
+		if not G.sem.has("sombra"):
+			var ms := ShaderMaterial.new()
+			ms.shader = G.sh("sombra_bicho")
+			ms.set_shader_parameter("rig", rig)
+			add_child(Mundo.copia_sombra(i, ms))
 		mms[tp] = i
 	return mms[tp]
 func limpa() -> void:

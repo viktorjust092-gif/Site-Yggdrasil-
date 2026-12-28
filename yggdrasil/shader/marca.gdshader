@@ -1,7 +1,7 @@
 // Marcas no chao: anel, circulo runico, aviso de ataque (circulo/cone/linha), rachadura. COLOR=cor, CUSTOM=(tipo,progresso,forca,angulo)
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-#include "comum.gdshaderinc"
+#include "base.gdshaderinc"
 varying flat vec4 K; varying flat vec3 c;
 void vertex() { K = INSTANCE_CUSTOM; c = COLOR.rgb; }
 float ln(float x, float w) { return smoothstep(w, 0.0, abs(x)); }

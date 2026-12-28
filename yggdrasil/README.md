@@ -12,7 +12,8 @@ RPG de ação isométrico, sombrio e melancólico, feito em **Godot 4.5.2** (GDS
 - **Semiaberto**: o Véu sela cada reino até o Guardião anterior cair.
 - **Campanha de 12 atos**, dois finais, 24 memórias escondidas.
 - **Nível máximo 10.000**. Depois da história: Fendas sem limite, contratos, nêmesis, juramentos.
-- **Imagem**: reflexo planar no chão molhado, feixes de luz volumétricos, brilho, ACES e correção de cor por reino.
+- **Imagem**: reflexo planar no chão molhado, sombra própria, feixes de luz volumétricos em baixa resolução, brilho, ACES, FXAA e correção de cor por reino. Nenhuma luz do motor é usada: sol, sombra e 5 pontos de luz saem em uma só passada (`shader/comum.gdshaderinc`), então cada material tem uma única versão para o driver compilar.
+- **Desempenho**: a qualidade inicial é escolhida pelo chip gráfico (`G._perfil`), a resolução da cena se ajusta sozinha (`Palco.ritmo`) e há limite de 30, 60 ou 120 quadros por segundo.
 
 ## Controles
 

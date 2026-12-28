@@ -5,10 +5,10 @@ const ET := [
 	["texturas", "texturas"], ["chao", "o chão"], ["solido", "árvores e ruínas"], ["criatura", "criaturas"], ["agua", "a água"],
 	["sombra", "as sombras"], ["luzes", "as luzes"], ["reflexo", "os reflexos"], ["ar", "os feixes de luz"], ["particulas", "as partículas"],
 	["filme", "as cores"], ["brilho", "o brilho"], ["ceu", "o céu"]]
-const NOMES := {"mundo": "o mundo", "reino": "o reino"}
+const NOMES := {"mundo": "o mundo", "reino (terreno)": "o reino (montando o terreno)", "reino (imagem)": "o reino (primeira imagem)"}
 var cena: Node3D
 var env := Environment.new()
-var sol: DirectionalLight3D
+var malhas := []
 var lb: Label
 var barra: ColorRect
 var cl: CanvasLayer
@@ -100,13 +100,14 @@ func _monta() -> void:
 	cam.look_at_from_position(Vector3(0, 5, 7), Vector3.ZERO)
 	cam.current = true
 	env.background_mode = Environment.BG_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(.4, .4, .5)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	cam.environment = env
-	sol = DirectionalLight3D.new()
-	sol.rotation = Vector3(-.9, .5, 0)
-	cena.add_child(sol)
+	var R := RenderingServer
+	R.global_shader_parameter_set("g_sol", Vector3(.5, .7, .3).normalized())
+	R.global_shader_parameter_set("g_luz", Vector4(1.6, 1.3, 1, 0))
+	R.global_shader_parameter_set("g_amb", Vector3(.15, .15, .2))
 func _mat(s: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = G.sh(s)
@@ -129,6 +130,7 @@ func _mm(m: Mesh, mt: Material, p: Vector3) -> void:
 		i.multimesh.set_instance_custom_data(k, Color(.5, .5, .5, .5))
 	i.material_override = mt
 	cena.add_child(i)
+	malhas.append(i)
 # ---------------------------------------------------------------- etapas
 func _e_texturas() -> void:
 	RenderingServer.global_shader_parameter_set("g_t", 1.0)
@@ -161,6 +163,7 @@ func _e_solido() -> void:
 	Cenario.faz(b, "pedra", 0)
 	var mt := _mat("solido")
 	_mm(b.fim(mt), mt, Vector3(-2, 0, 0))
+	_mm(b.fim(mt), _mat("miudo"), Vector3(-2, 0, 2))
 func _e_criatura() -> void:
 	var b := Malha.new()
 	b.m(Color(.5, .4, .3)).caixa(Vector3(0, 1, 0), Vector3(.5, 1.6, .4))
@@ -174,27 +177,35 @@ func _e_agua() -> void:
 	var q := PlaneMesh.new()
 	q.size = Vector2(3, 3)
 	_poe(q, _mat("agua"), Vector3(2, .1, 2)).layers = 2
-func _e_sombra() -> void:
-	sol.shadow_enabled = true
-	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sol.directional_shadow_max_distance = 30
-func _e_luzes() -> void:
-	for i in 4:
-		var l := OmniLight3D.new()
-		l.position = Vector3(i * 1.5 - 2, 1, 1)
-		l.omni_range = 5
-		cena.add_child(l)
-func _e_reflexo() -> void:
-	var vp := SubViewport.new()
-	vp.own_world_3d = false
-	vp.size = Vector2i(420, 236)
-	vp.positional_shadow_atlas_size = 0
-	cena.add_child(vp)
+func _vista(px: Vector2i, mask: int) -> SubViewport:
+	var v := SubViewport.new()
+	v.own_world_3d = false
+	v.positional_shadow_atlas_size = 0
+	v.size = px
+	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	cena.add_child(v)
 	var c := Camera3D.new()
-	vp.add_child(c)
-	c.cull_mask = 1
-	c.look_at_from_position(Vector3(0, -5, 7), Vector3.ZERO)
+	c.cull_mask = mask
+	v.add_child(c)
+	c.look_at_from_position(Vector3(0, 5, 7), Vector3.ZERO)
+	c.environment = env.duplicate()
 	c.current = true
+	return v
+func _e_sombra() -> void:
+	var v := _vista(Vector2i(512, 512), 8)
+	for i in malhas.duplicate():
+		for s in ["sombra", "sombra_bicho"]:
+			var m := ShaderMaterial.new()
+			m.shader = G.sh(s)
+			cena.add_child(Mundo.copia_sombra(i, m))
+	RenderingServer.global_shader_parameter_set("g_sombra", v.get_texture())
+	RenderingServer.global_shader_parameter_set("g_luz", Vector4(1.6, 1.3, 1, 512))
+func _e_luzes() -> void:
+	for i in 5:
+		RenderingServer.global_shader_parameter_set("g_l%d" % i, Vector4(i - 2, 1, 1, 5))
+		RenderingServer.global_shader_parameter_set("g_c%d" % i, Vector3(1, .7, .4))
+func _e_reflexo() -> void:
+	var vp := _vista(Vector2i(400, 225), 1)
 	for s in ["chao", "agua"]:
 		if mats.has(s) and not G.sem.has(s):
 			mats[s].set_shader_parameter("reflexo", vp.get_texture())
@@ -208,22 +219,21 @@ func _e_particulas() -> void:
 	for s in ["halo", "clima", "part", "marca", "corte"]:
 		_mm(QuadMesh.new(), _mat(s), Vector3(0, 1, 0))
 func _e_filme() -> void:
+	var v := _vista(Vector2i(640, 360), 3)
 	var c := CanvasLayer.new()
 	c.layer = 0
 	cena.add_child(c)
 	var r := ColorRect.new()
 	r.material = _mat("filme")
-	r.material.set_shader_parameter("rico", false)
+	r.material.set_shader_parameter("tela", v.get_texture())
+	r.material.set_shader_parameter("ar", v.get_texture())
 	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	c.add_child(r)
 func _e_brilho() -> void:
 	env.glow_enabled = true
-	get_viewport().scaling_3d_scale = .85
 func _e_ceu() -> void:
-	var s := Sky.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(40, 20)
 	var m := _mat("ceu")
 	m.set_shader_parameter("ruido", load("res://assets/tex/ruido.png"))
-	s.sky_material = m
-	s.radiance_size = Sky.RADIANCE_SIZE_32
-	env.sky = s
-	env.background_mode = Environment.BG_SKY
+	_poe(q, m, Vector3(0, 0, -12)).layers = 2

@@ -2,7 +2,7 @@ config_version=5
 [application]
 config/name="Cinzas de Yggdrasil"
 config/description="RPG de ação isométrico, sombrio e melancólico."
-config/version="1.0.1"
+config/version="1.1.0"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 config/icon="res://assets/icon.png"
@@ -27,11 +27,8 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 textures/vram_compression/import_s3tc_bptc=true
-lights_and_shadows/directional_shadow/size=2048
-lights_and_shadows/directional_shadow/size.mobile=1536
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
-limits/opengl/max_lights_per_object=8
+textures/default_filters/anisotropic_filtering_level=1
 [shader_globals]
 g_cor={
 "type": "sampler2DArray",
@@ -64,4 +61,72 @@ g_umi={
 g_t={
 "type": "float",
 "value": 0.0
+}
+g_sx={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_sy={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_sz={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_luz={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_fog={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_l0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_l1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_l2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_l3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_l4={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_amb={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_c0={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_c1={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_c2={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_c3={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_c4={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_sombra={
+"type": "sampler2D",
+"value": ""
 }

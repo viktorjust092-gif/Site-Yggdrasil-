@@ -1,7 +1,8 @@
 class_name Mundo extends Node3D
 ## Carrega blocos de 32 m em segundo plano e junta os objetos em um MultiMesh por tipo.
 const T := 32
-var blocos := {}; var fila := {}; var raio := 2; var q_grama := 1.0; var mt_chao: ShaderMaterial; var mt_agua: ShaderMaterial; var mt_sol: ShaderMaterial
+var blocos := {}; var fila := {}; var raio := 2; var q_grama := 1.0; var mt_chao: ShaderMaterial; var mt_agua: ShaderMaterial; var mt_sol: ShaderMaterial; var mt_mi: ShaderMaterial; var mt_som: ShaderMaterial
+const MIUDO := ["grama","flor","pedra","velas","arbusto","cranios"]
 var mms := {}; var sujos := {}; var agua: MeshInstance3D; var centro := Vector2i(99999, 0); var trava := Mutex.new(); var prontos: Array = []
 var indices := PackedInt32Array(); var halos: MultiMeshInstance3D; var luzes := []
 signal bloco_novo(b: Dictionary)
@@ -10,16 +11,22 @@ signal bloco_fora(b: Dictionary)
 const PAL: Array[Color] = [Color(0.29, 0.337, 0.184), Color(0.459, 0.294, 0.161), Color(0.318, 0.306, 0.306), Color(0.267, 0.259, 0.169), Color(0.459, 0.443, 0.435), Color(0.369, 0.349, 0.337), Color(0.796, 0.839, 0.902), Color(0.6, 0.467, 0.318), Color(0.302, 0.286, 0.29), Color(0.176, 0.329, 0.353), Color(0.278, 0.251, 0.294), Color(0.463, 0.2, 0.196), Color(0.667, 0.533, 0.259), Color(0.282, 0.243, 0.353), Color(0.459, 0.471, 0.435), Color(0.431, 0.42, 0.396)]
 const VARS := {"seca":3,"folha":3,"pinheiro":2,"salgueiro":2,"cogumelo":2,"cristal":2,"coral":2,"rocha":3,"pedra":3,"lapide":4,"cruz":2,"pilarq":2,"muro":3,"flor":3,"arbusto":2,"cranios":2,"velas":2,"espada":2,"estatua":2,"raiz":2,"grama":2,"basalto":2}
 func _init() -> void:
-	mt_chao = ShaderMaterial.new(); mt_chao.shader = G.sh("chao"); mt_agua = ShaderMaterial.new(); mt_agua.shader = G.sh("agua"); mt_sol = ShaderMaterial.new(); mt_sol.shader = G.sh("solido")
+	mt_chao = ShaderMaterial.new(); mt_chao.shader = G.sh("chao"); mt_agua = ShaderMaterial.new(); mt_agua.shader = G.sh("agua"); mt_sol = ShaderMaterial.new(); mt_sol.shader = G.sh("solido"); mt_mi = ShaderMaterial.new(); mt_mi.shader = G.sh("miudo"); mt_som = ShaderMaterial.new(); mt_som.shader = G.sh("sombra")
 	for z in T: for x in T: var a := z * (T + 1) + x; indices.append_array([a, a + 1, a + T + 1, a + 1, a + T + 2, a + T + 1])
 	agua = MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(220, 220); agua.mesh = pm; agua.material_override = mt_agua; agua.layers = 2; agua.position.y = -.55; add_child(agua)
 	halos = MultiMeshInstance3D.new(); halos.multimesh = _mm(QuadMesh.new(), false); var hm := ShaderMaterial.new(); hm.shader = G.sh("halo"); halos.material_override = hm; halos.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; halos.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); add_child(halos)
 static func _mm(m: Mesh, cu := true) -> MultiMesh: var x := MultiMesh.new(); x.transform_format = MultiMesh.TRANSFORM_3D; x.use_colors = true; x.use_custom_data = cu; x.mesh = m; return x
+## mesma malha, desenhada so pela camera do sol
+static func copia_sombra(i: MultiMeshInstance3D, m: Material) -> MultiMeshInstance3D:
+	var s := MultiMeshInstance3D.new(); s.multimesh = i.multimesh; s.material_override = m; s.layers = 8; s.custom_aabb = i.custom_aabb; return s
+## personagem avulso (heroi, npc): acompanha o no e divide os dados da animacao
+static func sombra_de(i: MeshInstance3D, d := Vector4.ZERO) -> MeshInstance3D:
+	var s := MeshInstance3D.new(); s.mesh = i.mesh; s.layers = 8; var m := ShaderMaterial.new(); m.shader = G.sh("sombra_bicho"); m.set_shader_parameter("unico", true); m.set_shader_parameter("dados", d); s.material_override = m; s.visible = not G.sem.has("sombra"); i.add_child(s); return s
 func modelo(tp: String, v: int) -> MultiMeshInstance3D:
 	var k := tp + str(v)
 	if not mms.has(k):
-		var b := Malha.new(); Cenario.faz(b, tp, v); var i := MultiMeshInstance3D.new(); i.multimesh = _mm(b.fim(mt_sol)); i.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); i.layers = 1
-		if tp in ["grama","flor","pedra","velas","arbusto","cranios"]: i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var b := Malha.new(); Cenario.faz(b, tp, v); var i := MultiMeshInstance3D.new(); i.multimesh = _mm(b.fim(mt_mi if tp in MIUDO else mt_sol)); i.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); i.layers = 1
+		if (not tp in MIUDO or tp == "arbusto") and not G.sem.has("sombra"): add_child(copia_sombra(i, mt_som)); i.set_meta("som", get_child(-1))
 		if tp == "grama": i.layers = 2
 		add_child(i); mms[k] = i
 	return mms[k]
@@ -62,7 +69,7 @@ func _junta(q: int) -> void:
 		sujos.erase(t)
 		if t == "@luz": _halos(); continue
 		var buf := PackedFloat32Array(); for b in blocos.values(): if b.props.has(t): buf.append_array(b.props[t])
-		var a: PackedStringArray = t.split(":"); var i := modelo(a[0], int(a[1])); i.visible = buf.size() > 0
+		var a: PackedStringArray = t.split(":"); var i := modelo(a[0], int(a[1])); i.visible = buf.size() > 0; if i.has_meta("som"): i.get_meta("som").visible = i.visible
 		if buf.size() > 0: i.multimesh.instance_count = buf.size() / 20; i.multimesh.buffer = buf
 func _halos() -> void:
 	luzes.clear(); for b in blocos.values(): luzes.append_array(b.luz)

@@ -271,10 +271,10 @@ func _entrada() -> void:
 			elif n.begins_with("h"):
 				g.usa(int(n.substr(1)))
 	else:
-		var c: Camera3D = j.palco.cam
 		var mp := get_global_mouse_position()
-		var o := c.project_ray_origin(mp)
-		var d := c.project_ray_normal(mp)
+		var ry: Array = j.palco.raio(mp)
+		var o: Vector3 = ry[0]
+		var d: Vector3 = ry[1]
 		if absf(d.y) > .01:
 			var k := (g.position.y + .6 - o.y) / d.y
 			var q := o + d * k
@@ -295,7 +295,7 @@ func txt(p: Vector2, s: String, g: int, c: Color, f: Font = null, al := HORIZONT
 		draw_string_outline(f, Vector2(x, p.y), s, al, w, g, ou, Color(0,0,0,.75 * c.a))
 	draw_string(f, Vector2(x, p.y), s, al, w, g, c)
 func tela(p: Vector3) -> Vector2:
-	return j.palco.cam.unproject_position(p)
+	return j.palco.na_tela(p)
 func _draw() -> void:
 	if carga >= 0:
 		txt(Vector2(W * .5, H * .54), "As raízes se movem", 34, OURO, ft)

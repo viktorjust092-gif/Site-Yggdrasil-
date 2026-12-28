@@ -1,7 +1,7 @@
 // Poeira, brasas, vaga-lumes, neve, folhas: caixa que acompanha o jogador. tipo 0 folhas 1 vagalumes 2 neve 3 areia 4 brasas 5 chuva
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform, fog_disabled;
-#include "comum.gdshaderinc"
+#include "base.gdshaderinc"
 uniform int tipo = 0; uniform vec3 cor : source_color = vec3(1.0);
 varying float al; varying vec3 lit;
 void vertex() {

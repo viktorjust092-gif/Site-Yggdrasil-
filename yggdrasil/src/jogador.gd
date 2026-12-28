@@ -27,6 +27,7 @@ var tem_mira := false
 var malha: MeshInstance3D
 var mat: ShaderMaterial
 var contorno: ShaderMaterial
+var som: MeshInstance3D
 var fase := 0.0
 var mv := 0.0
 var gt := 0
@@ -57,14 +58,7 @@ func _ready() -> void:
 	contorno.set_shader_parameter("unico", true)
 	malha = MeshInstance3D.new()
 	add_child(malha)
-	var lz := OmniLight3D.new()
-	lz.light_color = Color(1, .86, .68)
-	lz.light_energy = 1.5
-	lz.omni_range = 7.5
-	lz.omni_attenuation = 1.1
-	lz.light_specular = .4
-	lz.position = Vector3(.9, 3.0, .9)
-	add_child(lz)
+	som = Mundo.sombra_de(malha)
 	laminas = MultiMeshInstance3D.new()
 	laminas.multimesh = Mundo._mm(cb.pms.lamina.multimesh.mesh)
 	laminas.multimesh.instance_count = 16
@@ -104,6 +98,7 @@ func veste() -> void:
 	ass = a
 	malha.mesh = faz_malha(G.S, mat)
 	malha.material_overlay = contorno
+	som.mesh = malha.mesh
 func poe(q: Vector2) -> void:
 	p = q
 	dash = []
@@ -405,10 +400,12 @@ func _physics_process(dt: float) -> void:
 	_pos(h)
 	mat.set_shader_parameter("dados", Vector4(fase, mv, gt + clampf(gol, 0, .99) if gt > 0 else 0.0, clar))
 	contorno.set_shader_parameter("dados", Vector4(fase, mv, gt + clampf(gol, 0, .99) if gt > 0 else 0.0, clar))
+	som.material_override.set_shader_parameter("dados", Vector4(fase, mv, gt + clampf(gol, 0, .99) if gt > 0 else 0.0, clar))
 func _process(_d: float) -> void:
 	if not vivo:
 		mat.set_shader_parameter("dados", Vector4(fase, 0, 0, 1.0 + minf(.55, morto)))
 		contorno.set_shader_parameter("dados", Vector4(fase, 0, 0, 1.0 + minf(.55, morto)))
+		som.material_override.set_shader_parameter("dados", Vector4(fase, 0, 0, 1.0 + minf(.55, morto)))
 func _buffs(dt: float) -> void:
 	var m := false
 	for k in buffs.keys():

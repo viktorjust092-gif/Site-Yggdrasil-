@@ -1,7 +1,7 @@
 // Ar: feixes de luz por ray marching contra a mancha de nuvens, neblina de chao e escuridao nas bordas.
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, depth_test_disabled, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-#include "comum.gdshaderinc"
+#include "base.gdshaderinc"
 // sem textura de profundidade: no renderizador Compatibility ela quebra a leitura de tela do filme.gdshader
 uniform vec3 nevoa : source_color; uniform float feixe = 1.0; uniform int passos = 14; uniform float raio = 30.0; uniform float dens = 1.0; uniform float titulo = 0.0;
 void vertex() { POSITION = vec4(VERTEX.xy, 1.0, 1.0); }

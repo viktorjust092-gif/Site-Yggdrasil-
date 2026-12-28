@@ -12,7 +12,6 @@ var hud
 var menus
 var estado := "titulo"
 var t := 0.0
-var lento_t := 0.0
 var visto := {}
 var usados := {}
 var terra := ""
@@ -86,6 +85,7 @@ func _estavel(n: String) -> void:
 	if G.etapa_at == n:
 		G.etapa("")
 func aplica_op() -> void:
+	Engine.max_fps = int(G.op.fps)
 	palco.qualidade(int(G.op.qual))
 	mundo.raio = 2 if estado == "titulo" or int(G.op.qual) > 1 else 1
 	mundo.centro = Vector2i(99999, 0)
@@ -127,6 +127,9 @@ func titulo() -> void:
 	m.set_shader_parameter("unico", true)
 	heroi.mesh = Jogador.faz_malha({c1 = 2, c2 = -1, eq = {arma = {t = "foice", r = 4}, capa = {r = 0, sd = 0}, elmo = {sd = 1, r = 0}}}, m)
 	heroi.material_override = m
+	for c in heroi.get_children():
+		c.free()
+	Mundo.sombra_de(heroi)
 	heroi.rotation.y = atan2(SOL_T.x, SOL_T.z)
 	heroi.visible = true
 	mundo.agua.visible = false
@@ -139,7 +142,7 @@ func titulo() -> void:
 	menus.abre("titulo")
 func carrega_em(p: Vector2, b: int) -> void:
 	ocup = true
-	G.etapa("reino")
+	G.etapa("reino (terreno)")
 	palco.preto_a = 1
 	while palco.preto < .98:
 		await get_tree().process_frame
@@ -172,7 +175,8 @@ func carrega_em(p: Vector2, b: int) -> void:
 	palco.foco = jog.position
 	hud.carga = -1.0
 	palco.preto_a = 0
-	_estavel("reino")
+	G.etapa("reino (imagem)")
+	_estavel("reino (imagem)")
 	ocup = false
 	terra = ""
 func comeca(nova: bool) -> void:
@@ -297,6 +301,7 @@ func _npc(q: Dictionary, b: int) -> void:
 	m.position = Vector3(q.p.x, mundo.altura(q.p), q.p.y)
 	m.rotation.y = .7
 	add_child(m)
+	Mundo.sombra_de(m, Vector4(b * 2.0, 0, 0, 0))
 	npcs[q] = m
 	q.x = "Falar com " + a.npc[0]
 # ---------------------------------------------------------------- laco
@@ -308,6 +313,8 @@ func jogando() -> bool:
 	return estado == "jogo" and not menus.aberto and not ocup and jog.vivo
 func _process(dt: float) -> void:
 	t += dt
+	var lp := jog.position + Vector3(.9, 3, .9)
+	palco.lampada = Vector4(lp.x, lp.y, lp.z, 1.5 if jog.visible else 0.0)
 	if estado == "titulo":
 		var f := palco.foco
 		mundo.atualiza(Vector2(f.x, f.z))
@@ -343,17 +350,14 @@ func _process(dt: float) -> void:
 	_perto()
 	_evento(dt)
 	_musica()
-## no celular, baixa a qualidade sozinho se o aparelho nao acompanha
+## primeiro ajusta a resolucao; so troca de qualidade se nem no minimo o aparelho acompanha
 func _ritmo(dt: float) -> void:
-	if not OS.has_feature("mobile") or int(G.op.qual) == 0:
+	if palco.ritmo(dt) or int(G.op.qual) == 0 or Engine.get_frames_per_second() > 26:
 		return
-	lento_t = lento_t + dt if Engine.get_frames_per_second() < 27 else maxf(0, lento_t - dt * 2)
-	if lento_t > 9:
-		lento_t = 0
-		G.op.qual = int(G.op.qual) - 1
-		G.grava_op()
-		aplica_op()
-		hud.aviso("Qualidade ajustada para %s. Mude em Opções." % ["Leve", "Média"][int(G.op.qual)], 5.0)
+	G.op.qual = int(G.op.qual) - 1
+	G.grava_op()
+	aplica_op()
+	hud.aviso("Qualidade ajustada para %s. Mude em Opções." % ["Leve", "Média"][int(G.op.qual)], 5.0)
 func _musica() -> void:
 	if not jog.vivo:
 		return

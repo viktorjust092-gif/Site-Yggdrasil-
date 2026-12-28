@@ -1,7 +1,7 @@
 // Esqueleto procedural das criaturas (vertices), compartilhado com o contorno do heroi.
-#include "comum.gdshaderinc"
+// Quem inclui traz base.gdshaderinc (ou comum) e pode definir FIM.
 uniform int rig = 0; uniform bool unico = false; uniform vec4 dados = vec4(0.0); uniform vec4 aura : source_color = vec4(0.0); uniform float some = 0.0;
-varying vec3 op; varying vec3 on; varying vec3 wp; varying flat float cam; varying flat vec4 D;
+varying vec3 op; varying vec3 on; varying vec3 wp; varying vec3 wn; varying flat float cam; varying flat vec4 D;
 mat3 rx(float a){float s=sin(a),c=cos(a);return mat3(vec3(1,0,0),vec3(0,c,s),vec3(0,-s,c));}
 mat3 ry(float a){float s=sin(a),c=cos(a);return mat3(vec3(c,0,-s),vec3(0,1,0),vec3(s,0,c));}
 mat3 rz(float a){float s=sin(a),c=cos(a);return mat3(vec3(c,s,0),vec3(-s,c,0),vec3(0,0,1));}
@@ -48,5 +48,8 @@ void vertex() {
 	} else if (rig == 6) { float q = smoothstep(0.9, -1.6, v.z); v.x += sin(v.z * 3.2 - ph * 0.9 - T * 1.5) * 0.28 * q; if (p == 1) gira(v, n, vec3(0, 0.5, 0.2), rx(e * mix(-0.6, 0.7, st) + resp)); v.z += e * st * 0.7 * (1.0 - q);
 	} else if (rig == 7) { v.y += 0.25 + 0.14 * sin(T * 1.8); if (p == 3) { float q = clamp(1.0 - v.y, 0.0, 1.2); v.x += sin(T * 2.6 + v.y * 5.0 + v.z * 4.0) * 0.16 * q; v.z += cos(T * 2.1 + v.y * 4.0 + v.x * 5.0) * 0.16 * q; } }
 	if (D.w > 1.0) { float m = D.w - 1.0, q = smoothstep(0.0, 0.45, m); if (rig < 3) gira(v, n, vec3(0), rx(-1.35 * q)); v.y += 0.12 * q; }
-	VERTEX = v; NORMAL = n; wp = (MODEL_MATRIX * vec4(v, 1.0)).xyz;
+	VERTEX = v; NORMAL = n; wp = (MODEL_MATRIX * vec4(v, 1.0)).xyz; wn = mat3(MODEL_MATRIX) * n;
+#ifdef FIM
+	FIM
+#endif
 }
