@@ -1,0 +1,4 @@
+.godot/
+*.keystore
+/build/
+__pycache__/

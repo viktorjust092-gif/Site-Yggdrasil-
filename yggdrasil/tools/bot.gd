@@ -1,0 +1,370 @@
+extends Node
+## Teste automatico: joga e fotografa. args: roteiro [n]
+var j
+var t := 0.0
+var out := "/tmp/claude-0/s/995664607189/scratchpad/"
+var dir := Vector2(1, 0)
+var td := 0.0
+var bot := false
+var log_t := 0.0
+var preso := 0.0
+var min_hp := 1.0
+var ult := Vector2.ZERO
+var god := false
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	RenderingServer.render_loop_enabled = false
+	_roda.call_deferred()
+func esp(s: float) -> void:
+	await get_tree().create_timer(s, true, false, true).timeout
+func foto(n: String) -> void:
+	RenderingServer.render_loop_enabled = true
+	for i in 4:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out + n + ".png")
+	print("foto ", n)
+	# so desenha perto das fotos; exige --fixed-fps 60
+	RenderingServer.render_loop_enabled = false
+func _pula() -> void:
+	while true:
+		await esp(.05)
+		if j.menus.modal:
+			j.menus.seguiu.emit(-1)
+func comeca(c: int, nv := 1) -> void:
+	_pula()
+	G.vaga = 5
+	G.novo("Teste", c)
+	j.comeca(true)
+	while j.ocup or not j.hud.visible:
+		await get_tree().process_frame
+	if nv > 1:
+		sobe(nv)
+func sobe(nv: int) -> void:
+	G.S.nv = nv
+	G.S.pa = 0
+	for k in G.S.at:
+		G.S.at[k] = 5 + int(nv * 1.25)
+	for s in Itens.SLOTS:
+		var sl: String = "anel" if s.begins_with("anel") else s
+		G.S.eq[s] = Itens.gera(nv, 3 if nv > 60 else 2, sl, Classes.C[G.S.c1].armas[0] if s == "arma" else "")
+	for i in 6:
+		if nv >= j.menus.nv_h(i):
+			G.S.hb["%d:%d" % [G.S.c1, i]] = maxi(1, nv / 9)
+			G.S.barra[i] = "%d:%d" % [G.S.c1, i]
+	G.calc()
+	j.jog.hp = G.st.hpmax
+	j.jog.esp = G.st.espmax
+func _roda() -> void:
+	var a := OS.get_cmdline_user_args()
+	await call(a[0], a.slice(1))
+	print("fim")
+	get_tree().quit()
+func tela1(_a) -> void:
+	await esp(6)
+	await foto("t_titulo")
+	j.menus._nova()
+	await esp(1.5)
+	await foto("t_novo")
+	await comeca(2, 20)
+	await esp(2.5)
+	await foto("t_vila")
+func _physics_process(dt: float) -> void:
+	if not bot or not j.jogando():
+		return
+	var g: Jogador = j.jog
+	td -= dt
+	if god:
+		g.hp = G.st.hpmax
+	var e: Inim = j.cb.proximo(g.p, 75.0)
+	min_hp = minf(min_hp, g.hp / G.st.hpmax)
+	log_t += dt
+	if log_t > 1.2:
+		preso = 2.2 if g.p.distance_to(ult) < .8 and (not e or e.p.distance_to(g.p) > 5) else 0.0
+		ult = g.p
+		log_t = 0
+	preso -= dt
+	if preso > 0:
+		e = null
+	var w: Dictionary = Itens.ARMAS[G.st.tw]
+	var al := 2.6 if w.modo == "arco" else 9.0
+	j.hud.set_process(true)
+	if e:
+		var d := e.p - g.p
+		var m := d.normalized() if d.length() > al else (-d.normalized() if al > 5 and d.length() < 4 else Vector2.ZERO)
+		mv(m)
+		g.tem_mira = false
+		g.in_atq = d.length() < maxf(al, w.r)
+		if d.length() < 11:
+			for i in 6:
+				g.usa(i)
+		if d.length() < 11 and G.S.c2 >= 0:
+			g.usa_fusao()
+		for q in j.cb.atr:
+			if q.has("dano") and q.p.distance_to(g.p) < q.r and randf() < .1:
+				g.esquiva()
+	else:
+		if td <= 0:
+			td = 4.0
+			dir = Vector2.from_angle(randf() * TAU)
+		mv(dir)
+		g.in_atq = false
+		if randf() < dt * .5:
+			td = 0
+	if g.hp < G.st.hpmax * .45:
+		g.pocao()
+	if G.S.inv.size() > 20:
+		j.menus._melhores()
+		j.menus.fecha()
+		G.S.inv.clear()
+func mv(v: Vector2) -> void:
+	j.jog.in_mov = Vector2(v.x - v.y, v.x + v.y) * .7071
+func _gasta() -> void:
+	if G.S.ph > 0:
+		var ids: Array = G.S.barra.filter(func(x): return x != "")
+		for i in 6:
+			var id := "%d:%d" % [G.S.c1, i]
+			if G.S.nv >= j.menus.nv_h(i) and G.rk(id) == 0 and G.S.ph > 0:
+				G.S.hb[id] = 1
+				G.S.barra[i] = id
+				G.S.ph -= 1
+		while G.S.ph > 0:
+			var id: String = ids.pick_random()
+			G.S.hb[id] = G.rk(id) + 1
+			G.S.ph -= 1
+	while G.S.pa > 0:
+		G.S.at[["for","vit"].pick_random()] += 1
+		G.S.pa -= 1
+	G.calc()
+func luta(a) -> void:
+	var c := int(a[0])
+	await comeca(c, int(a[1]))
+	j.hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	j.hud._entrada_off = true
+	bot = true
+	G.S.livre = 12
+	j.jog.poe(j.jog.p)
+	await j.carrega_em(Terra.centros[int(a[2])] + Vector2(75, 50), int(a[2]))
+	for i in int(a[3]):
+		await esp(4)
+		await foto("l%d_%d" % [c, i])
+		print("nv ", G.S.nv, " abates ", G.S.abates, " mortes ", G.S.mortes, " hp ", int(j.jog.hp), "/", int(G.st.hpmax), " ini ", j.cb.ini.size(), " fps ", Engine.get_frames_per_second())
+
+func tela0(_a) -> void:
+	await esp(6)
+	await foto("tt_%s" % OS.get_environment("TX"))
+
+## mede o ritmo: classe nivel reino segundos
+func mede(a) -> void:
+	await comeca(int(a[0]), int(a[1]))
+	bot = true
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	await j.carrega_em(Terra.centros[int(a[2])] + Vector2(75, 50), int(a[2]))
+	var n := int(a[3])
+	for i in 3:
+		var a0: int = G.S.abates
+		var n0: int = G.S.nv
+		var m0: int = G.S.mortes
+		min_hp = 1.0
+		for z in n / 3:
+			await esp(1)
+			if not j.jog.vivo:
+				await esp(2.5)
+				j.renasce()
+				await esp(1)
+			_gasta()
+		print("c%s r%s: nv %d->%d abates %d mortes %d hp %d%% min %d%% dps %s pocoes %d ouro %s" % [a[0], a[2], n0, G.S.nv, G.S.abates - a0, G.S.mortes - m0, int(j.jog.hp / G.st.hpmax * 100), int(min_hp * 100), Combate.fmt(G.dps()), G.S.po, Combate.fmt(G.S.ouro)])
+
+func onde(a) -> void:
+	await comeca(2, 5)
+	bot = true
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	await j.carrega_em(Terra.centros[int(a[0])] + Vector2(75, 50), int(a[0]))
+	for i in 40:
+		await esp(.5)
+		var e: Inim = j.cb.proximo(j.jog.p, 26)
+		print(j.jog.p.snapped(Vector2(.1, .1)), " duro ", j.mundo.duro(j.jog.p), " mov ", j.jog.in_mov.snapped(Vector2(.1, .1)), " atq ", j.jog.in_atq, " perto ", j.cb.perto(j.jog.p, 15).size(), " e ", [e.nome, e.p.distance_to(j.jog.p), e.acor, e.est] if e else null, " hp ", int(j.jog.hp), " preso ", snappedf(preso, .1), " ab ", G.S.abates)
+
+## luta contra o guardiao: classe nivel reino [classe2]
+func guardiao(a) -> void:
+	await comeca(int(a[0]), int(a[1]))
+	var r := int(a[2])
+	G.S.livre = 12
+	G.S.ato = r
+	G.S.passo = Hist.A[r].passos.size() - 1
+	if a.size() > 3:
+		j.menus._funde(int(a[3]), 0)
+	j.hud._entrada_off = true
+	var p: Vector2 = j.objetivo()
+	await j.carrega_em(p + Vector2(1, 1), r)
+	j._perto()
+	print("ponto ", j.perto_pi, " em ", j.jog.p, " alvo ", p, " pi ", j.lista_pi().size(), " passo ", j.passo_at())
+	j.interage()
+	await esp(2)
+	await foto("g%d_0" % r)
+	await esp(1.5)
+	bot = true
+	var i := 0
+	while i < 90 and j.chefe:
+		await esp(1)
+		i += 1
+		if i in [6, 14]:
+			await foto("g%d_%d" % [r, 1 if i == 6 else 2])
+		G.S.po = mini(G.S.po, 5)
+		if not j.jog.vivo:
+			print("morreu em ", i, " chefe ", int(j.chefe.hp / j.chefe.mx * 100), "%")
+			break
+	print("guardiao ", r, " c", a[0], " tempo ", i, " vivo ", j.jog.vivo, " min ", int(min_hp * 100), " itens ", j.cb.itens.size(), " fase ", j.chefe.fz if j.chefe else -1, " hp ", int(j.chefe.hp / j.chefe.mx * 100) if j.chefe else 0)
+	await esp(8)
+	print("ato ", G.S.ato, " passo ", G.S.passo, " livre ", G.S.livre, " nv ", G.S.nv)
+func menus(a) -> void:
+	await comeca(int(a[0]), 260)
+	j.menus._funde(int(a[1]), 0)
+	G.S.ouro = 1e7
+	G.S.pa = 40
+	G.S.ph = 60
+	G.S.parv = 12
+	G.S.livre = 5
+	for i in 30:
+		G.S.inv.append(Itens.gera(240 + randi() % 40, [0, 1, 1, 2, 2, 3, 3, 4, 5].pick_random()))
+	G.S.mem = [1, 4, 7]
+	await esp(4)
+	for n in a.slice(2):
+		if n == "bolsa" or n == "loja" or n == "ferreiro":
+			j.menus.abre(n)
+			j.menus.sel = G.S.inv.filter(func(x): return x.r >= 4)[0]
+			j.menus.re()
+		else:
+			j.menus.abre(n)
+		await esp(.6)
+		await foto("m_" + n)
+		j.menus.fecha()
+
+## dano real por segundo, em "vidas de monstro": classes, separadas por virgula; niveis
+func boneco(a) -> void:
+	var cs := (a[0] as String).split(",")
+	await comeca(int(cs[0]), 5)
+	G.S.livre = 12
+	j.hud._entrada_off = true
+	var p: Vector2 = Terra.centros[0] + Vector2(0, -480)
+	await j.carrega_em(p, 0)
+	bot = true
+	god = true
+	for c in cs:
+		var lin := "c%s:" % c
+		for n in (a[1] as String).split(","):
+			var nv := int(n)
+			G.S.c1 = int(c)
+			G.S.hb = {}
+			G.S.eq = {}
+			sobe(nv)
+			j.jog.cds.clear()
+			j.cb.limpa()
+			var e: Inim = j.cb.chefe(Hist.A[0].chefe, p, nv, ["cone"])
+			e.mx = 1e30
+			e.hp = 1e30
+			e.dano = 0
+			j.jog.poe(p + Vector2(2, 2))
+			j.cb.total = 0.0
+			await esp(15)
+			lin += "  nv%d %.1f" % [nv, j.cb.total / 15.0 / G.vida_monstro(nv)]
+		print(lin)
+
+## arte do icone a partir da cena de titulo (janela 1024x1024)
+func icone(_a) -> void:
+	await esp(6)
+	j.menus.raiz.visible = false
+	j.set_process(false)
+	var h: Vector3 = j.heroi.position
+	var s: Vector3 = j.SOL_T
+	j.palco.cam.fov = 40
+	j.palco.cam.look_at_from_position(Vector3(h.x, h.y + 1.0, h.z) - s * 6.0 + s.cross(Vector3.UP) * .1, h + Vector3(0, 2.75, 0) + s.cross(Vector3.UP) * .45)
+	await foto("icone")
+
+## joga a campanha: ato inicial, quantos atos
+func historia(a) -> void:
+	await comeca(int(a[0]), 30)
+	j.hud._entrada_off = true
+	G.S.ato = int(a[1])
+	G.S.livre = G.S.ato + 1
+	bot = true
+	var fim := G.S.ato + int(a[2]) as int
+	var u := ""
+	var pr := 0
+	while G.S.ato < fim and G.S.ato < 12:
+		god = true
+		var k := "%d:%d:%s" % [G.S.ato, G.S.passo, j.passo_at().get("t", "-")]
+		if k != u:
+			print(k, " ", j.texto_obj(), " nv ", G.S.nv)
+			u = k
+			if G.S.nv < MD.NIV[G.S.ato][0]:
+				sobe(MD.NIV[G.S.ato][0])
+		var s: Dictionary = j.passo_at()
+		if s.is_empty():
+			await esp(1)
+			continue
+		if s.t == "caca":
+			if G.S.prog == pr:
+				await j.carrega_em(Terra.centros[G.S.ato] + Vector2.from_angle(randf() * TAU) * 300, G.S.ato)
+			pr = G.S.prog
+			await esp(8)
+			continue
+		if j.ev.size() > 0 or (j.chefe and j.chefe.vivo()):
+			await esp(1)
+			continue
+		var o = j.objetivo()
+		if o == null:
+			await esp(.5)
+			continue
+		await j.carrega_em(o + Vector2(1, 1), G.S.ato)
+		j._perto()
+		if j.perto_pi.is_empty():
+			print("SEM PONTO em ", o, " ", s)
+			await esp(1)
+			continue
+		await j.interage()
+		await esp(.5)
+	await esp(9)
+	print("ATO ", G.S.ato, " passo ", G.S.passo, " livre ", G.S.livre, " final ", G.S.final, " nv ", G.S.nv)
+func fenda(a) -> void:
+	await comeca(int(a[0]), 300)
+	j.menus._funde(int(a[1]), 0)
+	j.hud._entrada_off = true
+	bot = true
+	god = true
+	await j.entra_fenda(int(a[2]))
+	print("fenda ", MD.B[j.fen.b].n, " em ", j.jog.p)
+	await esp(5)
+	await foto("fe1")
+	var z := 0
+	while not j.fen.has("saida") and z < 200:
+		await esp(1)
+		z += 1
+	print("fim fenda ", z, "s almas ", j.fen.k, "/", j.fen.q, " saida ", j.fen.get("saida"), " recorde ", G.S.fenda)
+	if j.fen.has("saida"):
+		bot = false
+		j.jog.poe(j.fen.saida)
+		await esp(.5)
+		await j.interage()
+		await esp(1)
+		print("voltou ", j.jog.p, " fen ", j.fen)
+	var antes := JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base])
+	G.salva()
+	G.S = {}
+	print("save ok ", G.carrega(G.vaga), " igual ", antes == JSON.stringify([G.S.nv, G.S.ouro, G.S.inv.size(), G.S.eq.keys(), G.S.hb, G.st.hpmax, G.st.base]))
+func toque(a) -> void:
+	await comeca(int(a[0]), 300)
+	j.menus._funde(int(a[1]), 0)
+	j.hud.toque = true
+	await esp(6)
+	G.S.livre = 12
+	bot = true
+	god = true
+	j.hud._entrada_off = true
+	await j.carrega_em(Terra.centros[int(a[2])] + Vector2(75, 50), int(a[2]))
+	await esp(float(a[3]))
+	await foto("tq%s" % a[2])
+	await esp(3)
+	await foto("tq%sb" % a[2])

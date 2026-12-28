@@ -1,0 +1,65 @@
+config_version=5
+[application]
+config/name="Cinzas de Yggdrasil"
+config/description="RPG de ação isométrico, sombrio e melancólico."
+config/version="1.0.0"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.5", "GL Compatibility")
+config/icon="res://assets/icon.png"
+boot_splash/bg_color=Color(0.02, 0.018, 0.025, 1)
+boot_splash/show_image=false
+[autoload]
+G="*res://src/g.gd"
+Som="*res://src/som.gd"
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+[input_devices]
+pointing/emulate_touch_from_mouse=false
+pointing/emulate_mouse_from_touch=true
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+textures/vram_compression/import_s3tc_bptc=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=1536
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+limits/opengl/max_lights_per_object=8
+[shader_globals]
+g_cor={
+"type": "sampler2DArray",
+"value": "res://assets/tex/cor.png"
+}
+g_rel={
+"type": "sampler2DArray",
+"value": "res://assets/tex/rel.png"
+}
+g_ruido={
+"type": "sampler2D",
+"value": "res://assets/tex/ruido.png"
+}
+g_sol={
+"type": "vec3",
+"value": Vector3(0.5, 0.7, 0.3)
+}
+g_solcor={
+"type": "vec3",
+"value": Vector3(1, 0.7, 0.4)
+}
+g_jog={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_umi={
+"type": "float",
+"value": 0.6
+}
+g_t={
+"type": "float",
+"value": 0.0
+}
