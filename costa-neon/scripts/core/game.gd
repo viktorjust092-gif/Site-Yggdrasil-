@@ -9,7 +9,7 @@ signal state_changed
 
 enum S { MENU, PLAY, PAUSE, DEAD }
 
-const SAVE := "user://costa_neon.cfg"
+const SAVE := "user://gangster_city.cfg"
 const PRESETS := {
 	true: {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true},
 	false: {reflections = false, glow = false, beams = false, shadows = 0, scale = 0.65, radius = 1, grade = false, probe = false},
@@ -44,6 +44,7 @@ var missions: Node
 var secret_sys: Node
 var places: Node
 var fx: Node
+var life: Node
 var hud: Node
 var menu: Node
 var touch_ui: Node

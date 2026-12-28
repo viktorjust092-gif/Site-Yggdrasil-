@@ -3,7 +3,7 @@ extends Node3D
 ## Tráfego em pool seguindo o grafo viário: mão direita, distância entre carros, semáforos e reação a batidas.
 
 const LANE := 1.9
-const POOL := 34
+const POOL := 46
 
 var pool: Array[Vehicle] = []
 var free_list: Array[Vehicle] = []
@@ -26,8 +26,8 @@ func _ready() -> void:
 		free_list.append(v)
 	G.world.chunk_ready.connect(_on_chunk)
 
-func max_cars() -> int: return 13 if G.ultra else 7
-func max_parked() -> int: return 10 if G.ultra else 5
+func max_cars() -> int: return (20 if G.ultra else 8) if G.police == null or G.police.stars < 2 else (9 if G.ultra else 5) # perseguição esvazia as ruas
+func max_parked() -> int: return 13 if G.ultra else 5
 
 func _park_node(v: Vehicle) -> void:
 	v.set_mode(Vehicle.M.PARKED)
@@ -119,6 +119,9 @@ func hidden_spot(p: Vector3, min_vis := 125.0) -> bool:
 func _on_chunk(c: Chunk) -> void:
 	if not enabled: return
 	for q: Array in c.parked:
+		if q.size() > 2:
+			_spawn_parked(q)
+			continue
 		if rng.randf() > 0.4 or _parked_count() >= max_parked(): continue
 		_spawn_parked(q)
 
@@ -131,9 +134,9 @@ func _parked_count() -> int:
 func _spawn_parked(q: Array) -> void:
 	for v in all():
 		if v.global_position.distance_squared_to(q[0]) < 49.0: return
-	if not hidden_spot(q[0], 90.0): return
-	var k := Catalog.traffic_pick(MapData.district(Vector2(q[0].x, q[0].z)))
-	if CarMesh.SPECS[k].has("big"): return
+	if q.size() < 3 and not hidden_spot(q[0], 90.0): return
+	var k: String = q[2] if q.size() > 2 else Catalog.traffic_pick(MapData.district(Vector2(q[0].x, q[0].z)))
+	if q.size() < 3 and CarMesh.SPECS[k].has("big"): return
 	var v := take(k, q[0], q[1])
 	if v: loose.append(v)
 
@@ -150,7 +153,7 @@ func _spawn_car() -> void:
 		if e.size() == 2: m = e[0].lerp(e[1], rng.randf_range(0.3, 0.7))
 		var d := m.distance_to(c)
 		if d < 55.0 or d > 190.0: continue
-		var p3 := Vector3(m.x, 0, m.y)
+		var p3 := Vector3(m.x, MapData.road_y(m), m.y)
 		if not hidden_spot(p3) or not G.world.is_loaded(p3): continue
 		var ok := true
 		for v in all():
@@ -176,7 +179,7 @@ func _spawn_car() -> void:
 		v.path_i = mini(bi + 1, v.path.size() - 1)
 		var s := v.path[bi]
 		var f := (v.path[v.path_i] - s).normalized() if v.path_i != bi else Vector2.RIGHT
-		v.global_transform = Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Vector3(s.x, 0.02, s.y))
+		v.global_transform = Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Vector3(s.x, p3.y + 0.02, s.y))
 		v.npc_driver = true
 		v.cruise = rng.randf_range(9.0, 14.5)
 		v.t_speed = v.cruise * 0.7
@@ -251,7 +254,8 @@ func _cull() -> void:
 		if v.mission_lock: continue
 		var own: bool = v.get_meta("owned", false)
 		var d := v.global_position.distance_to(pp)
-		if d > (400.0 if own or v.is_boat else 200.0) or (v.dead and d > 70.0 and hidden_spot(v.global_position)): drop(v)
+		if d > (700.0 if v.is_air else (400.0 if own or v.is_boat else 200.0)) or (v.dead and d > 70.0 and hidden_spot(v.global_position)): drop(v)
+	G.places.berths()
 	# barcos ancorados
 	for i in BOAT_SPOTS.size():
 		var b: Vector3 = BOAT_SPOTS[i]
@@ -279,7 +283,7 @@ func _follow(v: Vehicle, dt: float, think: bool) -> void:
 	var fw3 := -v.global_basis.z
 	var fw := Vector2(fw3.x, fw3.z)
 	if think:
-		var want := v.cruise * (1.7 if v.panic > 0.0 else 1.0)
+		var want := v.cruise * (1.7 if v.panic > 0.0 else 1.0) * (1.75 if MapData.hw_edge.has(Vector2i(v.node_a, v.node_b)) else 1.0)
 		var ang := absf(fw.angle_to(to))
 		want *= lerpf(1.0, 0.38, clampf(ang / 0.7, 0.0, 1.0))
 		# semáforo: a retenção é o fim da faixa
@@ -319,7 +323,16 @@ func _follow(v: Vehicle, dt: float, think: bool) -> void:
 	var y := lerp_angle(cy, ny, minf(dt * (1.2 + v.t_speed * 0.42), 1.0))
 	v.st = clampf(wrapf(ny - cy, -PI, PI) * 1.4, -0.5, 0.5)
 	p += dir * v.t_speed * dt
-	v.global_transform = Transform3D(Basis(Vector3.UP, y), Vector3(p.x, 0.02, p.y))
+	var rd := Terra.road_at(p)
+	var bs := Basis(Vector3.UP, y)
+	var gy := 0.02
+	if rd.x < 9.0: # rodovia: altura e inclinação do asfalto
+		gy = rd.y + 0.02
+		var a := Terra.seg_a[int(rd.w)]
+		var b := Terra.seg_b[int(rd.w)]
+		var f3 := -bs.z
+		bs = bs * Basis(Vector3.RIGHT, atan(rd.z) * signf(f3.x * (b.x - a.x) + f3.z * (b.z - a.z)))
+	v.global_transform = Transform3D(bs, Vector3(p.x, gy, p.y))
 	# atropela o jogador a pé
 	if v.t_speed > 4.0 and not G.player.vehicle and not G.player.dead:
 		var loc := v.global_transform.affine_inverse() * (G.player.global_position as Vector3)
@@ -336,6 +349,7 @@ func _wake_near() -> void:
 	movers.append_array(G.police.units)
 	for m in movers:
 		var mv := m.linear_velocity
+		if mv.length_squared() < 1.5 and absf(m.throttle) > 0.3: mv = -m.global_basis.z * signf(m.throttle) * 1.5 # empurrando parado
 		if mv.length_squared() < 1.0: continue
 		for list: Array in [cars, loose]:
 			for v: Vehicle in list:

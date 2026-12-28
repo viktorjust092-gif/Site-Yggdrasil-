@@ -38,7 +38,7 @@ func _ready() -> void:
 	fade.color = Color("0d0316")
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fade)
-	load_l = UI.label("COSTA NEON", 54, UI.PINK, true)
+	load_l = UI.label("GANGSTER CITY", 54, UI.PINK, true)
 	load_l.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	load_l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	load_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -343,7 +343,7 @@ func open_controls(back: Callable) -> void:
 	g.columns = 4
 	g.add_theme_constant_override("h_separation", 24)
 	v.add_child(g)
-	for q: Array in [["W A S D", "Andar / dirigir"], ["Mouse", "Câmera"], ["Shift", "Correr"], ["Espaço", "Pular / freio de mão"], ["C ou Ctrl", "Agachar"], ["Botão direito", "Mirar"], ["Botão esquerdo", "Atirar / socar"], ["R", "Recarregar"], ["1 a 6 ou roda", "Trocar arma"], ["E ou F", "Entrar, sair, interagir"],
+	for q: Array in [["W A S D", "Andar / dirigir"], ["Mouse", "Câmera"], ["Shift", "Correr"], ["Espaço", "Pular / freio / subir"], ["C ou Ctrl", "Agachar / descer"], ["Botão direito", "Mirar"], ["Botão esquerdo", "Atirar / socar"], ["R", "Recarregar"], ["1 a 8", "Categoria de arma"], ["Roda / G", "Trocar / arsenal"], ["E ou F", "Entrar, sair, interagir"],
 		["H", "Buzina ou sirene"], ["Q", "Trocar rádio"], ["L", "Faróis"], ["M ou Tab", "Mapa com GPS"], ["F1", "Controles de toque"], ["F2", "Ultra / Leve"], ["F3", "FPS e RAM"], ["Esc", "Pausa"]]:
 		g.add_child(UI.label(q[0], 19, UI.CYAN, true))
 		g.add_child(UI.label(q[1], 19))
@@ -353,65 +353,157 @@ func open_controls(back: Callable) -> void:
 	_focus(b)
 
 # ---------------------------------------------------------------- mapa
+var _mc := Vector2.ZERO      ## centro do mapa (m)
+var _mz := 0.2               ## pixels por metro
+var _drag_px := 0.0
+var _taxi: Button
+var _touches := {}
+var _segs := {}              ## cidade -> segmentos de rua
+var _world_tex: Texture2D = preload("res://assets/worldmap.png")
+
 func open_map(back: Callable) -> void:
 	var p := _new(back)
+	var pp: Vector3 = G.player.global_position
+	_mc = Vector2(pp.x, pp.z)
+	_mz = 0.24
 	var m := Control.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.clip_contents = true
 	p.add_child(m)
 	m.draw.connect(func() -> void: _draw_map(m))
-	m.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			var r := _map_rect(m)
-			if r.has_point(e.position):
-				var w: Vector2 = (e.position - r.position) / r.size * (MAPR * 2.0) - Vector2(MAPR, MAPR)
-				var wp := Vector3(w.x, 0, w.y)
-				G.hud.waypoint = Vector3.INF if G.hud.waypoint != Vector3.INF and G.hud.waypoint.distance_to(wp) < 60.0 else wp
-				Sfx.ui("click")
-				m.queue_redraw())
+	m.gui_input.connect(_map_input.bind(m))
 	var b := UI.button("Voltar", back, 160)
 	p.add_child(b)
 	b.position = Vector2(24, 24)
+	var h := HBoxContainer.new()
+	p.add_child(h)
+	h.position = Vector2(24, 86)
+	for q: Array in [["+", 1.6], ["-", 1.0 / 1.6]]: h.add_child(UI.button(q[0], func() -> void: _zoom(m, q[1], m.size * 0.5), 52))
+	h.add_child(UI.button("Mundo", func() -> void:
+		_mc = Vector2.ZERO
+		_mz = _min_zoom(m)
+		m.queue_redraw(), 100))
+	_taxi = UI.button("Táxi", _call_taxi, 250)
+	p.add_child(_taxi)
+	_taxi.position = Vector2(24, 146)
+	_upd_taxi()
+	_touches.clear()
 	_focus(b)
 
-func _map_rect(m: Control) -> Rect2:
-	var s := minf(m.size.y - 40.0, m.size.x - 480.0)
-	return Rect2(Vector2(m.size.x - s - 24.0, (m.size.y - s) * 0.5), Vector2(s, s))
+func _min_zoom(m: Control) -> float: return maxf(m.size.x / 40000.0, m.size.y / 25600.0)
+
+func _zoom(m: Control, k: float, at: Vector2) -> void:
+	var w := _mc + (at - m.size * 0.5) / _mz
+	_mz = clampf(_mz * k, _min_zoom(m), 1.1)
+	_mc = w - (at - m.size * 0.5) / _mz
+	_clamp_map(m)
+
+func _clamp_map(m: Control) -> void:
+	var l := (Vector2(20000, 12800) - m.size * 0.5 / _mz).max(Vector2.ZERO)
+	_mc = _mc.clamp(-l, l)
+	m.queue_redraw()
+
+func _map_input(e: InputEvent, m: Control) -> void:
+	if e is InputEventScreenTouch:
+		if e.pressed: _touches[e.index] = e.position
+		else: _touches.erase(e.index)
+	elif e is InputEventScreenDrag and _touches.size() >= 2 and _touches.has(e.index): # pinça
+		var o := Vector2.ZERO
+		for k: int in _touches: if k != e.index: o = _touches[k]
+		var d0: float = _touches[e.index].distance_to(o)
+		_touches[e.index] = e.position
+		_drag_px = 99.0
+		if d0 > 10.0: _zoom(m, e.position.distance_to(o) / d0, (e.position + o) * 0.5)
+	elif e is InputEventMagnifyGesture: _zoom(m, e.factor, e.position)
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT and _touches.size() < 2:
+		_drag_px += e.relative.length()
+		if _drag_px > 8.0:
+			_mc -= e.relative / _mz
+			_clamp_map(m)
+	elif e is InputEventMouseButton:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed: _zoom(m, 1.25, e.position)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed: _zoom(m, 0.8, e.position)
+		elif e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed: _drag_px = 0.0
+			elif _drag_px <= 8.0:
+				var w: Vector2 = _mc + (e.position - m.size * 0.5) / _mz
+				var wp := Vector3(w.x, 0, w.y)
+				G.hud.waypoint = Vector3.INF if G.hud.waypoint != Vector3.INF and G.hud.waypoint.distance_to(wp) < 16.0 / _mz else wp
+				Sfx.ui("click")
+				_upd_taxi()
+				m.queue_redraw()
+
+func _taxi_cost() -> int:
+	var w: Vector3 = G.hud.waypoint
+	return 40 + int(Vector2(w.x, w.z).distance_to(Vector2(G.player.global_position.x, G.player.global_position.z)) * 0.05)
+
+func _upd_taxi() -> void:
+	if not is_instance_valid(_taxi): return
+	_taxi.visible = G.hud.waypoint != Vector3.INF
+	if not _taxi.visible: return
+	var why := "em missão" if G.missions.is_active() else ("polícia atrás" if G.police.stars > 0 else ("sem dinheiro" if G.money < _taxi_cost() else ""))
+	_taxi.disabled = why != ""
+	_taxi.text = "Táxi: " + why if why != "" else "Táxi até o destino  $%s" % Hud.fmt(_taxi_cost())
+
+func _call_taxi() -> void:
+	var w: Vector3 = G.hud.waypoint
+	var c := _taxi_cost()
+	G.hud.waypoint = Vector3.INF
+	G.main.fast_travel(Vector2(w.x, w.z), c)
+
+## segmentos de rua de uma cidade, calculados na primeira vez que ela aparece de perto
+func _town_segs(q: int) -> PackedVector2Array:
+	if not _segs.has(q):
+		var o := PackedVector2Array()
+		for k: Vector2i in Terra.tcell:
+			if Terra.tcell[k] != q or not MapData.node_ok(k.x, k.y): continue
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+				if Terra.tcell.get(k + d, -1) == q and MapData.node_ok(k.x + d.x, k.y + d.y): o.append_array([Vector2(k) * 120.0, Vector2(k + d) * 120.0])
+		_segs[q] = o
+	return _segs[q]
 
 func _draw_map(m: Control) -> void:
-	var r := _map_rect(m)
-	m.draw_rect(r.grow(4), UI.PINK)
-	var px := 500.0 * (1500.0 - MAPR) / 3000.0
-	m.draw_texture_rect_region(Radar.map_tex, r, Rect2(px, px, 500.0 - px * 2.0, 500.0 - px * 2.0))
-	var to := func(w: Vector3) -> Vector2: return r.position + (Vector2(w.x, w.z) + Vector2(MAPR, MAPR)) / (MAPR * 2.0) * r.size
-	for q: Array in [["Praia do Flamingo", 1060, -120], ["Centro Prisma", 60, -110], ["Porto Ferrugem", 0, 900], ["Jardim Tucano", -700, 260], ["Morro do Sussurro", -480, -480], ["Orla Flamingo", 800, 520], ["Parque das Garças", 480, -190], ["Farol", 905, -985]]:
-		UI.text(m, to.call(Vector3(q[1], 0, q[2])) - Vector2(120, 0), q[0], 15, UI.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 240)
+	var half := m.size * 0.5
+	var view := Rect2(_mc - half / _mz, m.size / _mz)
+	var to := func(w: Vector3) -> Vector2: return half + (Vector2(w.x, w.z) - _mc) * _mz
+	m.draw_rect(Rect2(Vector2.ZERO, m.size), Color("0d3a55"))
+	m.draw_texture_rect(_world_tex, Rect2(half + (Vector2(-20000, -12800) - _mc) * _mz, Vector2(40000, 25600) * _mz), false)
+	if _mz > 0.06: m.draw_texture_rect(Radar.cap_tex, Rect2(half + (Vector2(-1500, -1500) - _mc) * _mz, Vector2(3000, 3000) * _mz), false)
+	var tf := Transform2D(0.0, Vector2(_mz, _mz), 0.0, half - _mc * _mz)
+	if _mz > 0.05:
+		for q in Terra.towns.size():
+			var t: Dictionary = Terra.towns[q]
+			if view.grow(t.r * 130.0).has_point(t.pos) and not _town_segs(q).is_empty(): m.draw_multiline(tf * _town_segs(q), Color(0.94, 0.93, 0.96, 0.75), maxf(14.0 * _mz, 1.5))
+	for h: Dictionary in Terra.hw:
+		var l := PackedVector2Array()
+		var st := maxi(1, int(0.12 / _mz))
+		for i in range(0, h.p.size(), st): l.append(to.call(h.p[i]))
+		l.append(to.call(h.p[h.p.size() - 1]))
+		m.draw_polyline(l, Color("ffd98a"), maxf(16.0 * _mz, 1.8), true)
 	if G.missions.route.size() > 1:
 		var pts := PackedVector2Array()
 		for q: Vector2 in G.missions.route: pts.append(to.call(Vector3(q.x, 0, q.y)))
-		m.draw_polyline(pts, UI.CYAN, 3.0, true)
-	var y := 120.0
-	UI.text(m, Vector2(28, y), "COSTA NEON", 34, UI.PINK)
-	for k: String in Places.ICON:
-		y += 34
-		m.draw_rect(Rect2(30, y - 13, 14, 14), Places.COLORS[k])
-		UI.text(m, Vector2(56, y), Places.ICON[k].capitalize(), 19, UI.WHITE)
-	y += 34
-	m.draw_circle(Vector2(37, y - 6), 7, UI.GOLD)
-	UI.text(m, Vector2(56, y), "Missão", 19, UI.WHITE)
-	y += 34
-	m.draw_circle(Vector2(37, y - 6), 7, UI.PINK)
-	UI.text(m, Vector2(56, y), "Seu destino", 19, UI.WHITE)
-	UI.text(m, Vector2(28, y + 50), "Toque no mapa para traçar rota.", 17, UI.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1, false)
-	UI.text(m, Vector2(28, y + 74), "Toque de novo no destino para limpar.", 17, UI.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1, false)
-	for e: Array in Places.LIST:
-		var c: Vector2 = to.call(G.places.pos[e[1]])
-		m.draw_rect(Rect2(c - Vector2(7, 7), Vector2(14, 14)), Color(0, 0, 0, 0.7))
-		m.draw_rect(Rect2(c - Vector2(5, 5), Vector2(10, 10)), Color.WHITE if G.owned.has(e[1]) else Places.COLORS[e[0]])
+		m.draw_polyline(pts, UI.CYAN, 4.0, true)
+	var lab := func(at: Vector2, t: String, s: int, c: Color) -> void:
+		var o: Vector2 = to.call(Vector3(at.x, 0, at.y))
+		if Rect2(Vector2.ZERO, m.size).grow(60).has_point(o): UI.text(m, o - Vector2(140, 0), t, s, c, HORIZONTAL_ALIGNMENT_CENTER, 280)
+	if _mz > 0.10:
+		for q: Array in [["Praia do Flamingo", 1060, -120], ["Centro Prisma", 60, -110], ["Porto Ferrugem", 0, 900], ["Jardim Tucano", -700, 260], ["Morro do Sussurro", -480, -480], ["Orla Flamingo", 800, 520], ["Parque das Garças", 480, -190], ["Farol", 905, -985]]: lab.call(Vector2(q[1], q[2]), q[0], 15, UI.WHITE)
+	else: lab.call(Vector2(0, -900), "Costa Neon (capital)", 20, UI.PINK)
+	for t: Dictionary in Terra.towns: lab.call(t.pos - Vector2(0, t.r * 120.0 + 60.0), t.nome, 17 if _mz < 0.1 else 22, UI.WHITE)
+	lab.call(Terra.AIR.get_center() - Vector2(0, 320), "Aeroporto", 15, UI.CYAN)
+	lab.call(Wild.VULCAO, "Vulcão", 15, Color("ff9a5a"))
+	if _mz > 0.07:
+		for e: Array in Places.LIST:
+			var c: Vector2 = to.call(G.places.pos[e[1]])
+			if not Rect2(Vector2.ZERO, m.size).has_point(c): continue
+			m.draw_rect(Rect2(c - Vector2(7, 7), Vector2(14, 14)), Color(0, 0, 0, 0.7))
+			m.draw_rect(Rect2(c - Vector2(5, 5), Vector2(10, 10)), Color.WHITE if G.owned.has(e[1]) else Places.COLORS[e[0]])
 	for q: Dictionary in Missions.INFO:
 		var c: Vector2 = to.call(q.pos)
 		m.draw_circle(c, 9, Color(0, 0, 0, 0.7))
 		m.draw_circle(c, 7, UI.GOLD if not G.missions_done.has(q.id) else Color(0.5, 0.8, 0.5))
-		UI.text(m, c + Vector2(12, 5), q.nome, 14, UI.GOLD)
+		if _mz > 0.10: UI.text(m, c + Vector2(12, 5), q.nome, 14, UI.GOLD)
 	if G.hud.waypoint != Vector3.INF:
 		m.draw_circle(to.call(G.hud.waypoint), 9, Color.BLACK)
 		m.draw_circle(to.call(G.hud.waypoint), 7, UI.PINK)
@@ -419,7 +511,23 @@ func _draw_map(m: Control) -> void:
 	var h: float = G.player.vehicle.global_rotation.y if G.player.vehicle else G.player.vis.global_rotation.y
 	var d := Vector2(0, -1).rotated(-h)
 	var s := d.orthogonal()
+	m.draw_circle(c, 17, Color(0.05, 0.02, 0.09, 0.55))
 	m.draw_colored_polygon(PackedVector2Array([c + d * 15, c - d * 10 + s * 10, c - d * 5, c - d * 10 - s * 10]), Color.WHITE)
+	# legenda
+	var y := m.size.y - 250.0
+	m.draw_rect(Rect2(16, y - 30, 190, 266), Color(0.05, 0.02, 0.09, 0.72))
+	for k: String in Places.ICON:
+		m.draw_rect(Rect2(30, y - 13, 14, 14), Places.COLORS[k])
+		UI.text(m, Vector2(56, y), Places.ICON[k].capitalize(), 18, UI.WHITE)
+		y += 30
+	for q: Array in [[UI.GOLD, "Missão"], [UI.PINK, "Seu destino"]]:
+		m.draw_circle(Vector2(37, y - 6), 7, q[0])
+		UI.text(m, Vector2(56, y), q[1], 18, UI.WHITE)
+		y += 30
+	var km := 100.0 # escala
+	while km * _mz < 60.0: km *= 5.0 if str(int(km))[0] == "1" else 2.0
+	m.draw_line(Vector2(30, y), Vector2(30 + km * _mz, y), Color.WHITE, 3.0)
+	UI.text(m, Vector2(38 + km * _mz, y + 6), "%d m" % km if km < 1000 else "%d km" % (km / 1000), 15, UI.WHITE)
 
 # ---------------------------------------------------------------- lojas
 func _preview_rect() -> TextureRect:
@@ -438,11 +546,23 @@ func _show_car(k: String, c: Color) -> void:
 	prev_man.visible = false
 	prev_car.visible = true
 	prev_car.mesh = CarMesh.get_mesh(k)
+	prev_car.position = Vector3.ZERO
 	prev_car.set_instance_shader_parameter("paint", Color("0c1230") if CarMesh.SPECS[k].has("police") else c)
 	prev_car.set_instance_shader_parameter("paint2", Color("f4f4f0"))
 	var sp: Dictionary = CarMesh.SPECS[k]
 	var d: float = maxf(sp.l * 1.62, 4.2) + 1.2
 	prev_cam.look_at_from_position(Vector3(0, d * 0.30 + 0.4, d), Vector3(0, sp.get("roof", 1.4) * 0.42, 0))
+
+func _show_gun(i: int) -> void:
+	prev_man.visible = false
+	prev_car.visible = Weapons.DB[i].id != "punhos"
+	prev_car.mesh = G.player.weapons.meshes[i]
+	if not prev_car.visible: return
+	var a := prev_car.mesh.get_aabb()
+	prev_car.position = -a.get_center()
+	var d: float = maxf(a.size.length() * 2.0, 0.55)
+	prev_cam.near = 0.03
+	prev_cam.look_at_from_position(Vector3(0, d * 0.25, d), Vector3.ZERO)
 
 func _show_man(s: Dictionary) -> void:
 	prev_car.visible = false
@@ -526,7 +646,8 @@ func open_shop(title: String, pages: Dictionary, refresh: Callable) -> void:
 		if it.preview is Dictionary:
 			pv.visible = true
 			sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-			_show_car(it.preview.car, it.preview.cor)
+			if it.preview.has("gun"): _show_gun(it.preview.gun)
+			else: _show_car(it.preview.car, it.preview.cor)
 		else:
 			pv.visible = true
 			sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -573,7 +694,6 @@ func _buy(it: Dictionary, title: String, pages: Dictionary, refresh: Callable, m
 	else: open_shop(title, pages, refresh)
 
 # ---------------------------------------------------------------- guarda-roupa
-const MAPR := 1240.0 ## meia extensão mostrada no mapa (m)
 const PAL_CLOTH: Array[Color] = [Color("ff3d7f"), Color("ff8a3d"), Color("ffd24a"), Color("35c46a"), Color("19c8c4"), Color("2a63e8"), Color("6a35d6"), Color("f2f0ea"), Color("8b8f98"), Color("1b1c22"), Color("7a1f2c"), Color("1d2740"), Color("c9a06a"), Color("ffb6d3")]
 const PRICE := {corpo = 0, pele = 0, porte = 0, cabelo = 80, estampa = 180, manga = 60, camisa = 60, camisa2 = 40, bermuda = 90, calca = 70, tenis = 150, chapeu = 220, oculos = 160, costas = 600, cor_acc = 40}
 

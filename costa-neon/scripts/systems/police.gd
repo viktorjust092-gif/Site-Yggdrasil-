@@ -22,6 +22,8 @@ var _unseen := 0.0
 var _block_t := 10.0
 var _crime_cd := {}
 var suspended := false
+var _pin := 0.0      ## tempo com o jogador encurralado no carro
+var _relief := 0.0   ## viaturas próximas recuam para abrir uma fuga
 
 func crime(kind: String, p: Vector3) -> void:
 	if suspended or G.player.dead: return
@@ -78,6 +80,13 @@ func _physics_process(dt: float) -> void:
 	if _t <= 0.0:
 		_t = 0.5
 		_manage()
+	var pv: Vehicle = G.player.vehicle
+	_relief -= dt
+	if stars in [1, 2, 3, 4] and pv and absf(pv.throttle) > 0.3 and pv.linear_velocity.length() < 2.5: _pin += dt
+	else: _pin = maxf(_pin - dt * 2.0, 0.0)
+	if _pin > 3.0:
+		_pin = 0.0
+		_relief = 2.6
 	for u: Vehicle in units.duplicate(): _drive(u, dt)
 
 func _check_seen() -> void:
@@ -114,13 +123,15 @@ func _manage() -> void:
 	var crew := 0
 	for u in units:
 		if u.npc_driver: crew += 1
-	if crew < CARS[stars] - lite * int(stars > 2): _spawn_unit()
+	if crew < CARS[stars] - lite * int(stars > 2) and _crowd(30.0, false) < 5: _spawn_unit()
 	if G.pop.count(Npc.R.COP) < FOOT[stars] - lite * 2 and not pl.vehicle and stars >= 2: _spawn_foot()
 	if stars >= 3 and pl.vehicle and _block_t <= 0.0: _roadblock()
 
 func _spot(rmin: float, rmax: float, ahead := false) -> Array:
 	var pl: Player = G.player
-	var c := Vector2(pl.global_position.x, pl.global_position.z)
+	# reforços vão para onde o jogador foi visto por último, não para onde ele está escondido
+	var ct := pl.global_position if seen or _unseen < 3.0 else last_pos
+	var c := Vector2(ct.x, ct.z)
 	var v := pl.vel()
 	var vd := Vector2(v.x, v.z)
 	for k in 10:
@@ -128,7 +139,7 @@ func _spot(rmin: float, rmax: float, ahead := false) -> Array:
 		if ahead and vd.length() > 4.0: a = vd.angle() + randf_range(-0.5, 0.5)
 		var r := MapData.nearest_road(c + Vector2.from_angle(a) * randf_range(rmin, rmax))
 		var p: Vector2 = r[0]
-		var p3 := Vector3(p.x, 0.0, p.y)
+		var p3 := Vector3(p.x, MapData.road_y(p), p.y)
 		var d := p.distance_to(c)
 		if d < rmin * 0.7 or d > rmax * 1.3 or not G.world.is_loaded(p3): continue
 		if not G.traffic.hidden_spot(p3, 85.0 if not ahead else 100.0): continue
@@ -197,6 +208,11 @@ func _drive(u: Vehicle, dt: float) -> void:
 		u.throttle = 0.0
 		u.brake = 1.0
 		return
+	if _relief > 0.0 and d < 17.0:
+		u.throttle = -1.0
+		u.brake = 0.0
+		u.steer = 0.0
+		return
 	var tgt := goal
 	var want: float = 15.0 + stars * 5.5
 	if d > 45.0:
@@ -219,6 +235,7 @@ func _drive(u: Vehicle, dt: float) -> void:
 		tgt = goal + pl.vel() * 0.45
 		if stars < 3: want = minf(want, pl.vel().length() + 6.0)
 		if pl.vel().length() < 3.0 and d < 11.0: want = 0.0
+		elif pl.vel().length() < 3.0 and d < 24.0 and _crowd(12.0, false) >= 2: want = 0.0 # cerca de longe
 	else:
 		want = clampf((d - 11.0) * 1.2, 0.0, want) if stars < 4 else want
 	u.ai_drive(tgt, want, dt)
@@ -226,7 +243,15 @@ func _drive(u: Vehicle, dt: float) -> void:
 		u.brake = 1.0
 		if u.linear_velocity.length() < 3.0 and pl.vel().length() < 6.0: _dismount(u)
 
+## viaturas (com ou sem motorista) coladas no jogador, para não virar um muro
+func _crowd(r: float, empty: bool) -> int:
+	var n := 0
+	for v: Vehicle in G.traffic.all():
+		if v.is_cop and not v.dead and v != G.player.vehicle and (not empty or not v.npc_driver) and v.global_position.distance_to(G.player.global_position) < r: n += 1
+	return n
+
 func _dismount(u: Vehicle) -> void:
+	if G.player.vehicle and _crowd(26.0, true) >= 2: return # já há viaturas vazias demais em volta
 	var c: int = u.get_meta("crew", 1)
 	u.npc_driver = false
 	u.show_driver(false)

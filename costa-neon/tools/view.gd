@@ -4,7 +4,7 @@ func _ready() -> void:
 	MapData.init(); Mats.init(); Props.init()
 	var dn := DayNight.new(); add_child(dn)
 	var w := World.new(); add_child(w)
-	var cam := Camera3D.new(); cam.far = 2600; cam.fov = 70; add_child(cam); G.cam = cam; cam.current = true
+	var cam := Camera3D.new(); cam.far = 14000; cam.fov = 70; add_child(cam); G.cam = cam; cam.current = true
 	G.testing = true
 	var out := "/tmp"
 	var views := ""

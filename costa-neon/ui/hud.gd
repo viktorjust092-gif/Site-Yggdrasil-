@@ -113,7 +113,7 @@ func _process(dt: float) -> void:
 		_ft = 0.5
 		if G.opt.show_fps:
 			fps_l.text = "%d FPS  %d draws  %.0f MB RAM  %.0f MB VRAM" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), OS.get_static_memory_usage() / 1048576.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
-		var z: String = MapData.D_NAMES[MapData.district(Vector2(G.player.global_position.x, G.player.global_position.z))]
+		var z: String = MapData.place(Vector2(G.player.global_position.x, G.player.global_position.z))
 		if z != _zone:
 			_zone = z
 			_zt = 4.0
@@ -153,10 +153,10 @@ func _paint() -> void:
 			UI.text(paint, Vector2(x - 300, 150), "DESPISTANDO", 14, UI.CYAN, R, 300)
 	# arma
 	var w := pl.weapons
-	if not pl.vehicle or w.cur in [1, 2]:
+	if not pl.vehicle or w.drive_by():
 		var wy := 186.0 if pol.stars > 0 else 108.0
 		UI.text(paint, Vector2(x - 300, wy), w.w().nome, 18, UI.DIM, R, 300)
-		if w.cur > 0: UI.text(paint, Vector2(x - 300, wy + 30), "%d / %s" % [w.clip[w.cur], str(w.res[w.cur]) if w.cur != 5 else "~"] if w.reloading <= 0.0 else "RECARREGANDO", 26 if w.reloading <= 0.0 else 18, UI.WHITE if w.clip[w.cur] > 0 else Color("ff5a5a"), R, 300)
+		if w.w().mag > 0: UI.text(paint, Vector2(x - 300, wy + 30), "%d / %s" % [w.clip[w.cur], str(w.res[w.cur]) if w.w().max < 9999 else "∞"] if w.reloading <= 0.0 else "RECARREGANDO", 26 if w.reloading <= 0.0 else 18, UI.WHITE if w.clip[w.cur] > 0 else Color("ff5a5a"), R, 300)
 	# velocímetro
 	if pl.vehicle:
 		var v := pl.vehicle
@@ -166,7 +166,7 @@ func _paint() -> void:
 		paint.draw_arc(c, 66, PI * 0.75, PI * 2.25, 40, Color(0.06, 0.01, 0.1, 0.65), 13.0, true)
 		if k > 0.01: paint.draw_arc(c, 66, PI * 0.75, PI * 0.75 + PI * 1.5 * k, 40, UI.CYAN.lerp(UI.PINK, k), 8.0, true)
 		UI.text(paint, c + Vector2(-60, 12), str(int(v.speed_kmh())), 44, UI.WHITE, C, 120)
-		UI.text(paint, c + Vector2(-60, 34), "nós" if v.is_boat else "km/h", 16, UI.DIM, C, 120)
+		UI.text(paint, c + Vector2(-60, 34), "nós" if v.is_boat else ("km/h  •  %d m" % int(v.altitude()) if v.is_air else "km/h"), 16, UI.DIM, C, 120)
 		_bar(c + Vector2(-42, 56), 84, v.hp / 100.0, Color("ffb13d") if v.hp > 30.0 else Color("ff4545"))
 		if _ct > 0.0: UI.text(paint, c + Vector2(-260, -84), v.spec.nome, 24, Color(1, 1, 1, minf(_ct, 1.0)), C if touch else R, 520 if touch else 350)
 	# objetivo e tempo
@@ -193,7 +193,8 @@ func _paint() -> void:
 	if _bt > 0.0: UI.text(paint, Vector2(s.x * 0.5 - 500, s.y * 0.48), _big, 84, Color(1, 0.9, 0.5, minf(_bt * 2.0, 1.0)), C, 1000)
 	# mira
 	var c := s * 0.5
-	if (pl.aiming or (touch and not pl.vehicle and w.cur > 0)) and not pl.dead:
+	if (pl.aiming or (touch and not pl.vehicle and w.w().mag > 0)) and not pl.dead:
+		if pl.aiming and w.w().get("zoom", 50.0) < 25.0 and pl.cam.fov < 32.0: _scope(c, s)
 		var g := 6.0 + w.bloom * 5.0
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			paint.draw_line(c + d * g, c + d * (g + 9.0), Color(0, 0, 0, 0.5), 4.0)
@@ -203,5 +204,16 @@ func _paint() -> void:
 		for q in 4:
 			var d := Vector2.from_angle(PI * 0.25 + q * PI * 0.5)
 			paint.draw_line(c + d * 9.0, c + d * 19.0, Color("ff4040") if _kill else Color.WHITE, 3.0)
+
+## luneta: moldura preta com retículo
+func _scope(c: Vector2, s: Vector2) -> void:
+	var r := s.y * 0.44
+	paint.draw_arc(c, r + s.x * 0.5, 0, TAU, 96, Color.BLACK, s.x, false)
+	paint.draw_arc(c, r, 0, TAU, 96, Color(0.02, 0.02, 0.03), 10.0, true)
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		paint.draw_line(c + d * 22.0, c + d * r, Color(0, 0, 0, 0.85), 2.0)
+		paint.draw_line(c + d * r * 0.5, c + d * r, Color(0, 0, 0, 0.9), 5.0)
+	for k in range(1, 5): paint.draw_line(c + Vector2(-7, k * 26), c + Vector2(7, k * 26), Color(0, 0, 0, 0.8), 2.0)
+	UI.text(paint, c + Vector2(r * 0.42, r * 0.5), "%d m" % int(G.player.weapons._aim_point(900.0).distance_to(G.player.global_position)), 18, Color(1, 0.25, 0.2))
 
 var _pbox := UI.box(Color(0.10, 0.03, 0.16, 0.85), 8, Color(1, 0.35, 0.65, 0.8), 2)

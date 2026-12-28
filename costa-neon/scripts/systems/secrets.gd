@@ -235,7 +235,7 @@ func monster_hit(d: float, p: Vector3, dir: Vector3, by_player: bool) -> void:
 	if monster_hp <= 0.0:
 		_retreat = 60.0
 		Sfx.play("roar", monster.position, 8.0, 0.7)
-		if not found("leviata", "LEVIATÃ DERROTADO", "O mar de Costa Neon está em paz... por ora", 30000): G.add_money(5000)
+		if not found("leviata", "LEVIATÃ DERROTADO", "O mar de Gangster City está em paz... por ora", 30000): G.add_money(5000)
 
 func _monster_tick(dt: float) -> void:
 	var pl: Player = G.player

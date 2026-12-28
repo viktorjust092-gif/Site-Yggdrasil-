@@ -38,7 +38,7 @@ func _ready() -> void:
 	world = World.new()
 	G.world = world
 	play_root.add_child(world)
-	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police]]:
+	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police], ["life", Life]]:
 		var n: Node = q[1].new()
 		n.name = q[0].capitalize()
 		G.set(q[0], n)
@@ -50,12 +50,12 @@ func _ready() -> void:
 	G.places = Places.new()
 	G.hud = Hud.new()
 	G.touch_ui = TouchUi.new()
-	for n: Node in [G.fx, player, G.traffic, G.pop, G.police, G.missions, G.places, G.secret_sys, Landmarks.new()]: play_root.add_child(n)
+	for n: Node in [G.fx, player, G.traffic, G.pop, G.life, G.police, G.missions, G.places, G.secret_sys, Landmarks.new()]: play_root.add_child(n)
 	add_child(G.hud)
 	add_child(G.touch_ui)
 	G.touch_ui.process_mode = PROCESS_MODE_PAUSABLE
 	pano = Camera3D.new()
-	pano.far = 2600.0
+	pano.far = 14000.0
 	pano.fov = 62.0
 	add_child(pano)
 	G.quality_changed.connect(_quality)
@@ -65,7 +65,7 @@ func _ready() -> void:
 	while not world.all_loaded(): await get_tree().process_frame
 	_boot = false
 	G.menu.do_fade(0.0, 0.8)
-	print("COSTA NEON pronto em %d ms" % Time.get_ticks_msec())
+	print("GANGSTER CITY pronto em %d ms" % Time.get_ticks_msec())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bot") or a.begins_with("--shots"):
 			var b: Node = load("res://tools/bot.gd").new()
@@ -116,13 +116,12 @@ func play() -> void:
 	G.set_state(G.S.PLAY)
 	capture()
 	G.menu.do_fade(0.0, 0.6)
-	G.say("COSTA NEON", "Praia do Flamingo  •  %s" % sky.clock())
+	G.say("GANGSTER CITY", "Praia do Flamingo  •  %s" % sky.clock())
 	if G.missions_done.is_empty(): G.hint.emit("Siga os feixes dourados para iniciar missões. Lojas aparecem no mapa." if G.opt.touch else "Siga os feixes dourados para iniciar missões. Aperte M para ver lojas e casas no mapa.")
 
 func new_game() -> void:
 	G.reset_progress()
-	player.weapons.clip.assign([0, 14, 32, 6, 30, 8])
-	player.weapons.res.assign([0, 70, 96, 18, 60, 9999])
+	player.weapons.default_ammo()
 	player.weapons.select(1)
 	G.places.refresh()
 	for i in G.secret_sys.flam.size(): G.secret_sys.flam[i].visible = true
@@ -149,8 +148,8 @@ func game_over(kind: String) -> void:
 	var p := home
 	if home == Vector3.INF or kind == "busted":
 		# hospital / delegacia: calçada do cruzamento mais próximo dentro da cidade
-		var n: Vector2 = MapData.nodes[MapData.nearest_node(Vector2(clampf(player.global_position.x, -700, 700), clampf(player.global_position.z, -700, 700)))]
-		if kind == "busted": n = Vector2.ZERO
+		var n: Vector2 = MapData.nodes[MapData.nearest_node(_town_near(player.global_position))]
+		if kind == "busted" and MapData.in_cap(n): n = Vector2.ZERO
 		p = Vector3(n.x + 10.5, 0.3, n.y + 10.5)
 	player.revive(p)
 	world.focus = p
@@ -159,6 +158,29 @@ func game_over(kind: String) -> void:
 	G.set_state(G.S.PLAY)
 	capture()
 	G.menu.do_fade(0.0, 0.6)
+	G.save_game()
+
+## centro urbano mais próximo (na capital, o próprio quarteirão)
+func _town_near(p: Vector3) -> Vector2:
+	var q := Vector2(p.x, p.z)
+	if MapData.in_cap(q): return q.clamp(Vector2(-700, -700), Vector2(700, 700))
+	var t: Vector2 = Terra.nearest_town(q).pos
+	return t if t.distance_to(q) < q.length() else Vector2.ZERO
+
+## viagem rápida de táxi até a rua mais próxima do ponto
+func fast_travel(to: Vector2, cost: int) -> void:
+	G.menu._clear()
+	await G.menu.do_fade(1.0, 0.45).finished
+	if player.vehicle: player.exit_vehicle(true)
+	var n: Vector2 = MapData.nodes[MapData.nearest_node(to)]
+	var y := MapData.road_y(n)
+	player.place(Vector3(n.x + 10.5, maxf(MapData.height(n.x + 10.5, n.y + 10.5), y) + 0.5, n.y + 10.5))
+	G.add_money(-cost)
+	world.force_load(player.global_position)
+	sky.hour = fmod(sky.hour + player.global_position.distance_to(Vector3.ZERO) / 40000.0, 24.0)
+	G.menu.close()
+	G.menu.do_fade(0.0, 0.7)
+	G.say(MapData.place(n).to_upper(), "Corrida de táxi  •  $%s" % Hud.fmt(cost))
 	G.save_game()
 
 func sleep_to(h: float) -> void:

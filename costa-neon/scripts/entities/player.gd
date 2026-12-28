@@ -39,6 +39,27 @@ var _skid := [Vector3.ZERO, Vector3.ZERO]
 var _air_y := 0.0
 var _jump_from := Vector3.ZERO
 var _cs: CollisionShape3D
+var chute: MeshInstance3D
+
+static func _make_chute() -> MeshInstance3D:
+	var b := MB.new()
+	for i in 12: # velame em gomos coloridos
+		var a := lerpf(-1.15, 1.15, i / 12.0)
+		var e := lerpf(-1.15, 1.15, (i + 1) / 12.0)
+		b.col = [Color("ff3d7f"), Color("ffd24a"), Color("19c8c4")][i % 3]
+		var p0 := Vector3(sin(a) * 3.1, 2.6 + cos(a) * 3.1, 0)
+		var p1 := Vector3(sin(e) * 3.1, 2.6 + cos(e) * 3.1, 0)
+		var z := Vector3(0, 0, 1.0)
+		var n := Vector3(sin((a + e) * 0.5), cos((a + e) * 0.5), 0)
+		b.quad(p0 - z, p1 - z, p1 + z, p0 + z, n)
+		b.quad(p0 - z - n * 0.14, p1 - z - n * 0.14, p1 + z - n * 0.14, p0 + z - n * 0.14, -n)
+		if i % 3 == 0:
+			b.col = Color(0.15, 0.15, 0.17)
+			for s: float in [-0.9, 0.9]: b.tube(Vector3(signf(a) * 0.18, 1.45, 0), p0 + Vector3(0, 0, s), 0.012, 0.012, 4, false)
+	var m := MeshInstance3D.new()
+	m.mesh = b.commit(Mats.m.prop)
+	m.visible = false
+	return m
 
 func _ready() -> void:
 	collision_layer = 2
@@ -56,6 +77,8 @@ func _ready() -> void:
 	vis.make_accessories()
 	add_child(vis)
 	apply_look()
+	chute = _make_chute()
+	vis.add_child(chute)
 	weapons = Weapons.new(self)
 	add_child(weapons)
 	rig = Node3D.new()
@@ -73,7 +96,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.fov = 68.0
 	cam.near = 0.12
-	cam.far = 2600.0
+	cam.far = 14000.0
 	arm.add_child(cam)
 
 func apply_look() -> void:
@@ -91,13 +114,14 @@ func place(p: Vector3, y := 0.0) -> void:
 	if vehicle: exit_vehicle(true)
 	global_position = p
 	velocity = Vector3.ZERO
+	if chute: chute.visible = false
 	yaw = y
 	vis.rotation.y = y
 	rig.global_position = p + Vector3.UP * 1.5
 
 func look(d: Vector2) -> void:
 	if locked: return
-	var s: float = 0.0042 * G.opt.sens * (0.55 if aiming else 1.0)
+	var s: float = 0.0042 * G.opt.sens * ((0.55 if not weapons.w().has("zoom") else weapons.w().zoom / 75.0) if aiming else 1.0)
 	yaw = wrapf(yaw - d.x * s, -PI, PI)
 	pitch = clampf(pitch - d.y * s * (-1.0 if G.opt.invert_y else 1.0), -1.25, 0.85)
 	last_look = G.time
@@ -113,8 +137,9 @@ func _process(dt: float) -> void:
 	if not G.is_play() and not dead: return
 	var g := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if g.length() > 0.05: look(g * dt * 650.0)
-	for i in 6:
-		if Input.is_action_just_pressed("weapon_%d" % (i + 1)): weapons.select(i)
+	for i in 8:
+		if Input.is_action_just_pressed("weapon_%d" % (i + 1)): weapons.select_slot(i)
+	if Input.is_action_just_pressed("arsenal") and not dead: G.places.arsenal()
 	if not dead and not locked:
 		if Input.is_action_just_pressed("reload"): weapons.start_reload()
 		_prompt_t -= dt
@@ -136,7 +161,7 @@ func _physics_process(dt: float) -> void:
 	if vehicle:
 		_drive(dt, ctl)
 		weapons.gun.visible = false
-		weapons.tick(dt, fire, weapons.cur in [1, 2])
+		weapons.tick(dt, fire, weapons.drive_by() or vehicle.spec.has("armed"))
 		return
 	weapons.gun.visible = weapons.cur > 0 and not swimming and not dead
 	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if ctl else Vector2.ZERO
@@ -182,19 +207,28 @@ func _physics_process(dt: float) -> void:
 		velocity.y = 6.4
 		_coyote = 0.0
 		crouching = false
+	if not is_on_floor() and velocity.y < -9.0 and ctl and Input.is_action_just_pressed("jump") and not chute.visible:
+		chute.visible = true
+		Sfx.ui("splash", -4.0, 0.6)
+	if chute.visible:
+		var cv := dir * 9.0 - vis.global_basis.z * 3.0
+		velocity.x = lerpf(velocity.x, cv.x, dt * 2.0)
+		velocity.z = lerpf(velocity.z, cv.z, dt * 2.0)
+		velocity.y = move_toward(velocity.y, -4.6, dt * 40.0)
+		if is_on_floor() or dead: chute.visible = false
 	_vy = velocity.y
 	move_and_slide()
 	speed = Vector2(velocity.x, velocity.z).length()
 	_fire_face = maxf(_fire_face - dt, 0.0)
 	if fire: _fire_face = 0.9
-	var armed := weapons.cur > 0
+	var armed: bool = weapons.w().modo != "melee"
 	var shooting := (aiming or _fire_face > 0.0) and armed
 	if aiming or _fire_face > 0.0: _face(yaw, dt * 18.0)
 	elif iv.length() > 0.1: _face(atan2(-dir.x, -dir.z), dt * 11.0)
 	weapons.tick(dt, fire, not dead)
 	# pose
 	if dead: vis.pose(dt, "dead")
-	elif weapons.punch_t > 0.0 and weapons.cur == 0: vis.pose(dt, "punch", speed, 0.0, 1.0 - weapons.punch_t)
+	elif weapons.punch_t > 0.0 and weapons.w().modo == "melee": vis.pose(dt, "punch", speed, 0.0, 1.0 - weapons.punch_t)
 	elif shooting: vis.pose(dt, "aim2" if weapons.w().two else "aim1", speed, pitch, 1.0 if crouching else 0.0)
 	elif not is_on_floor() and _coyote <= 0.0: vis.pose(dt, "air")
 	elif crouching: vis.pose(dt, "crouch", speed)
@@ -204,7 +238,12 @@ func _physics_process(dt: float) -> void:
 		_step = 0.0
 		Sfx.ui("step", -20.0 if crouching else -13.0, randf_range(0.85, 1.15))
 		if sprinting and MapData.district(Vector2(global_position.x, global_position.z)) == MapData.D.PRAIA: G.fx.dust(global_position, 0.6, Color(0.9, 0.78, 0.56, 0.35))
-	if global_position.y < -26.0: place(Vector3(global_position.x, 2.0, global_position.z).limit_length(900.0))
+	if global_position.y < -26.0: _rescue()
+
+## caiu fora do mundo: volta para a rua mais próxima
+func _rescue() -> void:
+	var r: Vector2 = MapData.nearest_road(Vector2(global_position.x, global_position.z))[0]
+	place(Vector3(r.x, MapData.road_y(r) + 1.0, r.y))
 
 func _face(y: float, f: float) -> void:
 	vis.rotation.y = lerp_angle(vis.rotation.y, y, minf(f, 1.0))
@@ -215,6 +254,9 @@ func _drive(dt: float, ctl: bool) -> void:
 	global_position = v.global_position + Vector3.UP * 0.2
 	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if ctl else Vector2.ZERO
 	if ctl and G.touch_ui and G.touch_ui.visible and G.touch_ui.drive_axis() != 0.0: iv.y = -G.touch_ui.drive_axis()
+	if v.is_air:
+		_fly(v, iv, ctl)
+		return
 	v.throttle = clampf(-iv.y * 1.3, -1.0, 1.0)
 	v.steer = -iv.x
 	v.hand = ctl and Input.is_action_pressed("handbrake")
@@ -250,6 +292,24 @@ func _drive(dt: float, ctl: bool) -> void:
 				G.say("SALTO INSANO!", "%.0f m  •  %.1f s no ar  •  +$%d" % [dist, _air_y, int(dist * 4.0)])
 				if G.secret_sys: G.secret_sys.on_jump(_jump_from, dist)
 			_air_y = 0.0
+
+## helicóptero e avião: frente/trás acelera, lados viram, espaço sobe, agachar desce
+func _fly(v: Vehicle, iv: Vector2, ctl: bool) -> void:
+	v.throttle = -iv.y
+	v.steer = -iv.x
+	v.lift = (1.0 if ctl and Input.is_action_pressed("handbrake") else 0.0) - (1.0 if ctl and Input.is_action_pressed("crouch") else 0.0)
+	if ctl and Input.is_action_just_pressed("radio"): G.hint.emit(Sfx.next_station())
+	vis.pose(1.0 / 60.0, "sit", 0.0, 0.0, v.steer)
+	if v.spec.has("armed") and ctl and Input.is_action_pressed("fire") and v.gun_cd <= 0.0:
+		v.gun_cd = 0.55
+		v.gun_side = -v.gun_side
+		var p := v.global_transform * Vector3(v.gun_side * v.spec.w * 1.1, 0.7, -v.spec.l * 0.3)
+		var d := -v.global_basis.z if v.spec.has("plane") else (weapons._aim_point(600.0) - p).normalized()
+		weapons.fire_projectile(MISSIL, p, d * (150.0 + v.linear_velocity.length()))
+		Sfx.play("boom", p, -6.0, 1.9)
+		G.pop.alarm(p, 60.0, true)
+
+const MISSIL := {id = "missil", dmg = 180.0, fl = {raio = "8.5", vel = "150"}}
 
 func enter_vehicle(v: Vehicle) -> void:
 	var occupied := v.npc_driver
@@ -293,7 +353,7 @@ func _sit() -> void: ## acompanha o banco (e a inclinação das motos) sem troca
 func exit_vehicle(forced := false) -> void:
 	var v := vehicle
 	if v == null: return
-	if not forced and v.linear_velocity.length() > 14.0:
+	if not forced and v.linear_velocity.length() > 14.0 and not (v.is_air and v.grounded == 0):
 		G.hint.emit("Reduza a velocidade para sair")
 		return
 	reparent_vis(false)
@@ -314,9 +374,11 @@ func exit_vehicle(forced := false) -> void:
 	global_position = p
 	velocity = v.linear_velocity * 0.4
 	velocity.y = 1.0
+	if v.is_air and v.grounded == 0: G.hint.emit("Aperte PULO no ar para abrir o paraquedas")
 	vis.rotation.y = v.global_rotation.y
 	_enter_t = 0.5
 	Sfx.loop("engine", 0.0)
+	Sfx.loop("rotor", 0.0)
 	Sfx.loop("skid", 0.0)
 	Sfx.loop("music", 0.0)
 	G.traffic.adopt(v)
@@ -359,6 +421,11 @@ func hurt(d: float, _from: Vector3) -> void:
 
 ## chamado por tiros de NPC
 func hit(d: float, point: Vector3, dir: Vector3, _bp := false) -> void:
+	if weapons.w().fl.has("luz") and not vehicle and randf() < 0.65: # sabre rebate tiros
+		weapons.punch_t = maxf(weapons.punch_t, 0.55)
+		G.fx.zap(center() + vis.global_basis.z * -0.7, Weapons.SABRE_CORES[G.owned.get("sabre_cor", 0)])
+		Sfx.play("sabre", center(), -4.0, 1.5)
+		return
 	G.fx.hit_person(point, dir)
 	hurt(d, point - dir * 10.0)
 
@@ -385,7 +452,7 @@ func _camera(dt: float) -> void:
 	if vehicle:
 		var s := vehicle.linear_velocity.length()
 		tp = vehicle.global_position + Vector3.UP * maxf(1.7 if not vehicle.is_boat else 2.3, vehicle.spec.roof * 0.98)
-		ln = 5.6 + s * 0.035 + (2.6 if vehicle.is_boat else 0.0) + maxf(vehicle.spec.l - 4.8, 0.0) * 0.85
+		ln = 5.6 + s * 0.035 + (2.6 if vehicle.is_boat else (4.0 if vehicle.is_air else 0.0)) + maxf(vehicle.spec.l - 4.8, 0.0) * 0.85
 		fov = lerpf(66.0, 84.0, clampf(s / 48.0, 0.0, 1.0))
 		if aiming:
 			ln = 4.2
@@ -401,7 +468,7 @@ func _camera(dt: float) -> void:
 		if dead: tp = global_position + Vector3.UP * 0.8
 		ln = 1.75 if aiming else (4.6 if sprinting else 3.9)
 		side = 0.55 if aiming else 0.28
-		fov = 50.0 if aiming else (74.0 if sprinting else 68.0)
+		fov = weapons.w().get("zoom", 50.0) if aiming else (74.0 if sprinting else 68.0)
 		if aiming: tp.y += 0.10
 		rig.global_position = Vector3(lerpf(rig.global_position.x, tp.x, minf(dt * 24.0, 1.0)), lerpf(rig.global_position.y, tp.y, minf(dt * 14.0, 1.0)), lerpf(rig.global_position.z, tp.z, minf(dt * 24.0, 1.0)))
 		if rig.global_position.distance_to(tp) > 6.0: rig.global_position = tp
@@ -425,7 +492,12 @@ func _ambience() -> void:
 	var h := clampf(p.y / 60.0, 0.0, 1.0)
 	var sp := vel().length()
 	Sfx.loop("wind", clampf(0.10 + h * 0.5 + sp / 60.0, 0.0, 0.8), 0.8 + sp * 0.015)
-	if vehicle and not vehicle.dead:
+	if vehicle and vehicle.is_air:
+		var heli: bool = vehicle.spec.has("heli")
+		Sfx.loop("rotor", vehicle.spool * 0.85 if heli else 0.0, 0.8 + vehicle.spool * 0.35)
+		Sfx.loop("engine", 0.0 if heli else vehicle.spool * 0.6, 1.3 + vehicle.spool * 0.5 + sp * 0.008)
+		Sfx.loop("music", 0.42 if Sfx.station < 2 else 0.0)
+	elif vehicle and not vehicle.dead:
 		var s: float = absf(vehicle.fwd_speed)
 		var gear := [0.0, 9.0, 18.0, 29.0, 42.0, 80.0]
 		var rpm := 0.0

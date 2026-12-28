@@ -286,7 +286,7 @@ func _m_carga() -> Array:
 			upd = func(_d: float) -> bool: set_target(mcar.global_position); return G.player.vehicle == mcar},
 		{txt = "A carga foi denunciada! Leve o furgão ao Jardim Tucano", pos = drop, r = 9.0, car = true, t = 170.0,
 			go = func() -> void: G.police.set_heat(2.4); G.police.last_pos = G.player.global_position},
-		{txt = "Despiste a polícia para finalizar a entrega", go = func() -> void: cleared = G.police.stars == 0, t = 150.0,
+		{txt = "Despiste a polícia para finalizar a entrega", go = func() -> void: cleared = G.police.stars == 0; mcar.mission_lock = false; mcar = null, t = 150.0,
 			upd = func(_d: float) -> bool: return cleared or G.police.stars == 0},
 	]
 

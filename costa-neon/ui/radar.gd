@@ -3,7 +3,13 @@ extends Control
 ## Radar 2D leve: textura única do mapa girada no shader + ícones desenhados por cima. Nenhuma câmera 3D extra.
 
 const R := 96.0
+const SPAN := 3000.0
 static var map_tex: ImageTexture
+static var cap_tex: ImageTexture    ## capital em detalhe, para o mapa grande
+static var map_c := Vector2.ZERO    ## centro do recorte atual
+var _task := -1
+var _img: Image
+var _nc := Vector2.ZERO
 var mat := ShaderMaterial.new()
 var disc: ColorRect
 var over: Control
@@ -11,7 +17,10 @@ var range_m := 170.0
 var _t := 0.0
 
 func _ready() -> void:
-	if map_tex == null: map_tex = ImageTexture.create_from_image(MapData.map_image(500))
+	if map_tex == null:
+		var im := MapData.map_image()
+		map_tex = ImageTexture.create_from_image(im)
+		cap_tex = ImageTexture.create_from_image(im)
 	custom_minimum_size = Vector2(R, R) * 2.0
 	size = custom_minimum_size
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -32,12 +41,30 @@ func _process(dt: float) -> void:
 	_t -= dt
 	if _t > 0.0 or not G.player: return
 	_t = 0.033
+	_tile()
 	var p: Vector3 = G.player.global_position
 	range_m = lerpf(range_m, 170.0 + minf(G.player.vel().length(), 45.0) * 4.0, 0.08)
-	mat.set_shader_parameter("center", Vector2(p.x, p.z) / 3000.0 + Vector2(0.5, 0.5))
+	mat.set_shader_parameter("center", (Vector2(p.x, p.z) - map_c) / SPAN + Vector2(0.5, 0.5))
 	mat.set_shader_parameter("rot", -G.player.yaw)
-	mat.set_shader_parameter("zoom", range_m * 2.0 / 3000.0)
+	mat.set_shader_parameter("zoom", range_m * 2.0 / SPAN)
 	over.queue_redraw()
+
+## redesenha o recorte em thread quando o jogador se afasta do centro
+func _tile() -> void:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task): return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		map_tex.update(_img)
+		map_c = _nc
+	var p := Vector2(G.player.global_position.x, G.player.global_position.z)
+	if p.distance_to(map_c) > 700.0:
+		_nc = (p / 240.0).round() * 240.0 if not Rect2(-900, -900, 1800, 1800).has_point(p) else Vector2.ZERO
+		if _nc == map_c: return
+		_task = WorkerThreadPool.add_task(func() -> void: _img = MapData.map_image(_nc, SPAN))
+
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)
 
 func _to(w: Vector2) -> Vector2:
 	var p: Vector3 = G.player.global_position

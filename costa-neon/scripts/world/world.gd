@@ -10,10 +10,16 @@ var mutex := Mutex.new()
 var center := Vector2i(999, 999)
 var focus := Vector3.ZERO
 var ocean: MeshInstance3D
-var far: MeshInstance3D
-var sky_mm: MultiMeshInstance3D
-var sky_buf := PackedFloat32Array()
-var sky_ix := {}                ## Vector2i -> [início, qtd]
+var far: Array[MeshInstance3D] = []
+var far_task := -1
+var far_out: Array = []
+var far_at := Vector2(1e9, 1e9)
+var far_want := Vector2.ZERO
+var mask: Image                 ## chunks montados, 32x32 toroidal
+var mask_tex: ImageTexture
+var mask_dirty := false
+var sky_sets: Array = []        ## prontos na thread: [[chunks], buffer]
+var sky_ix := {}                ## Vector2i -> [MultiMesh, buffer, início, qtd]
 var sky_hidden := {}
 var sky_task := -1
 var sky_done := false
@@ -24,7 +30,16 @@ signal chunk_gone(k: Vector2i)
 
 func _ready() -> void:
 	_build_ocean()
-	_build_far()
+	mask = Image.create(32, 32, false, Image.FORMAT_R8)
+	mask_tex = ImageTexture.create_from_image(mask)
+	Mats.m.far.set_shader_parameter("mask_tex", mask_tex)
+	for k in 3:
+		var mi := MeshInstance3D.new()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		far.append(mi)
+	_far_gen(Vector2.ZERO)
+	_far_apply()
 	sky_task = WorkerThreadPool.add_task(_gen_skyline, false, "skyline")
 
 func radius() -> int: return G.opt.radius
@@ -34,10 +49,21 @@ func key_of(p: Vector3) -> Vector2i:
 
 func _process(dt: float) -> void:
 	ocean.global_position = Vector3(snappedf(focus.x, 4.0), MapData.WATER_Y, snappedf(focus.z, 4.0))
+	_make_skyline()
 	if sky_task >= 0 and WorkerThreadPool.is_task_completed(sky_task):
 		WorkerThreadPool.wait_for_task_completion(sky_task)
 		sky_task = -1
-		_make_skyline()
+	if far_task >= 0:
+		if WorkerThreadPool.is_task_completed(far_task):
+			WorkerThreadPool.wait_for_task_completion(far_task)
+			far_task = -1
+			_far_apply()
+	else:
+		var f2 := Vector2(focus.x, focus.z)
+		if f2.distance_to(far_at) > 150.0: far_task = WorkerThreadPool.add_task(_far_gen.bind(f2), false, "far")
+	if mask_dirty:
+		mask_dirty = false
+		mask_tex.update(mask)
 	var k := key_of(focus)
 	_scan -= dt
 	if k != center or _scan <= 0.0:
@@ -47,7 +73,7 @@ func _process(dt: float) -> void:
 	_pump()
 
 func _want(k: Vector2i) -> bool:
-	if absi(k.x) > MapData.HALF or absi(k.y) > MapData.HALF: return false
+	if absi(k.x) > MapData.HX or absi(k.y) > MapData.HZ: return false
 	var r := radius()
 	var d := k - center
 	return d.x * d.x + d.y * d.y <= r * r + r
@@ -78,6 +104,7 @@ func _pump() -> void:
 		if c.step():
 			building.pop_front()
 			_sky_hide(c.key, true)
+			if c.has_ground: _mask(c.key, true)
 			chunk_ready.emit(c)
 			_update_set()
 		return
@@ -103,6 +130,7 @@ func _pump() -> void:
 			chunks[k].queue_free()
 			chunks.erase(k)
 			_sky_hide(k, false)
+			_mask(k, false)
 			chunk_gone.emit(k)
 			break
 
@@ -126,7 +154,7 @@ func force_load(p: Vector3) -> void:
 	for x in range(-1, 2):
 		for z in range(-1, 2):
 			var k := center + Vector2i(x, z)
-			if chunks.has(k) or absi(k.x) > MapData.HALF or absi(k.y) > MapData.HALF: continue
+			if chunks.has(k) or absi(k.x) > MapData.HX or absi(k.y) > MapData.HZ: continue
 			if pending.has(k): continue
 			var c := Chunk.new()
 			c.setup(ChunkData.new(k.x, k.y).build())
@@ -134,60 +162,91 @@ func force_load(p: Vector3) -> void:
 			add_child(c)
 			while not c.step(): pass
 			_sky_hide(k, true)
+			if c.has_ground: _mask(k, true)
 			chunk_ready.emit(c)
 	while not building.is_empty():
 		if building[0].step():
 			var c: Chunk = building.pop_front()
 			_sky_hide(c.key, true)
+			if c.has_ground: _mask(c.key, true)
 			chunk_ready.emit(c)
 
 # ---------------------------------------------------------------- skyline
 func _gen_skyline() -> void:
-	var n := 0
+	var sets: Array = [[]]
 	for x in range(-8, 9):
-		for z in range(-8, 9):
-			var cd := ChunkData.new(x, z)
+		for z in range(-8, 9): sets[0].append(Vector2i(x, z))
+	for t in Terra.towns.size(): sets.append([])
+	for k: Vector2i in Terra.tcell: sets[Terra.tcell[k] + 1].append(k)
+	var air := []
+	for x in range(-32, -18): for z in range(0, 3): air.append(Vector2i(x, z))
+	sets.append(air)
+	for l: Array in sets:
+		var buf := PackedFloat32Array()
+		var ix := {}
+		for k: Vector2i in l:
+			var cd := ChunkData.new(k.x, k.y)
 			cd.buildings_only = true
 			cd.build()
-			var q := cd.big.size() / 20
-			if q == 0: continue
-			sky_ix[Vector2i(x, z)] = [n, q]
-			sky_buf.append_array(cd.big)
-			n += q
+			if cd.big.is_empty(): continue
+			ix[k] = [buf.size() / 20, cd.big.size() / 20]
+			buf.append_array(cd.big)
+		mutex.lock()
+		sky_sets.append([ix, buf])
+		mutex.unlock()
 
+## um MultiMesh por cidade, para o frustum descartar as que não aparecem
 func _make_skyline() -> void:
+	mutex.lock()
+	var q: Variant = sky_sets.pop_front() if not sky_sets.is_empty() else null
+	mutex.unlock()
+	if q == null or q[1].is_empty(): return
+	var buf: PackedFloat32Array = q[1]
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.use_custom_data = true
 	mm.mesh = Props.mesh.box
-	mm.instance_count = sky_buf.size() / 20
-	mm.buffer = sky_buf
-	mm.custom_aabb = AABB(Vector3(-1100, -5, -1100), Vector3(2200, 180, 2200))
-	sky_mm = MultiMeshInstance3D.new()
-	sky_mm.multimesh = mm
-	sky_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sky_mm)
+	mm.instance_count = buf.size() / 20
+	mm.buffer = buf
+	var lo := Vector3(1e9, -5, 1e9)
+	var hi := Vector3(-1e9, 180, -1e9)
+	for i in range(0, buf.size(), 20):
+		lo.x = minf(lo.x, buf[i + 3] - 40.0); lo.z = minf(lo.z, buf[i + 11] - 40.0)
+		hi.x = maxf(hi.x, buf[i + 3] + 40.0); hi.z = maxf(hi.z, buf[i + 11] + 40.0)
+	# instância na origem com AABB próprio
+	mm.custom_aabb = AABB(lo, hi - lo)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 6500.0
+	add_child(mi)
+	for k: Vector2i in q[0]: sky_ix[k] = [mm, buf, q[0][k][0], q[0][k][1]]
 	sky_done = true
 	for k: Vector2i in chunks:
 		if not building.has(chunks[k]): _sky_hide(k, true)
 
 func _sky_hide(k: Vector2i, hide_it: bool) -> void:
-	if not sky_done or not sky_ix.has(k) or sky_hidden.get(k, false) == hide_it: return
+	if not sky_ix.has(k) or sky_hidden.get(k, false) == hide_it: return
 	sky_hidden[k] = hide_it
 	var r: Array = sky_ix[k]
-	for i in range(r[0], r[0] + r[1]):
-		if hide_it: sky_mm.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -50, 0)))
-		else:
-			var b := i * 20
-			sky_mm.multimesh.set_instance_transform(i, Transform3D(
-				Vector3(sky_buf[b], sky_buf[b + 4], sky_buf[b + 8]), Vector3(sky_buf[b + 1], sky_buf[b + 5], sky_buf[b + 9]),
-				Vector3(sky_buf[b + 2], sky_buf[b + 6], sky_buf[b + 10]), Vector3(sky_buf[b + 3], sky_buf[b + 7], sky_buf[b + 11])))
+	var mm: MultiMesh = r[0]
+	var buf: PackedFloat32Array = r[1]
+	for i in range(r[2], r[2] + r[3]):
+		var b: int = i * 20
+		if hide_it: mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(buf[b + 3], -50, buf[b + 11])))
+		else: mm.set_instance_transform(i, Transform3D(
+				Vector3(buf[b], buf[b + 4], buf[b + 8]), Vector3(buf[b + 1], buf[b + 5], buf[b + 9]),
+				Vector3(buf[b + 2], buf[b + 6], buf[b + 10]), Vector3(buf[b + 3], buf[b + 7], buf[b + 11])))
+
+func _mask(k: Vector2i, on: bool) -> void:
+	mask.set_pixel(k.x & 31, k.y & 31, Color(1.0 if on else 0.0, 0, 0))
+	mask_dirty = true
 
 # ---------------------------------------------------------------- oceano e terreno distante
 func _build_ocean() -> void:
 	var b := MB.new()
-	var rad: Array[float] = [0.5, 4, 8, 13, 19, 27, 37, 50, 68, 92, 125, 170, 240, 350, 550, 900, 1600, 2600]
+	var rad: Array[float] = [0.5, 4, 8, 13, 19, 27, 37, 50, 68, 92, 125, 170, 240, 350, 550, 900, 1600, 2800, 5200, 9000, 15000]
 	var k := 56
 	for r in rad.size():
 		for q in k:
@@ -202,30 +261,73 @@ func _build_ocean() -> void:
 	ocean = MeshInstance3D.new()
 	ocean.mesh = b.commit(Mats.m.water)
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ocean.custom_aabb = AABB(Vector3(-2600, -3, -2600), Vector3(5200, 6, 5200))
+	ocean.custom_aabb = AABB(Vector3(-15000, -3, -15000), Vector3(30000, 6, 30000))
 	ocean.sorting_offset = -500.0
 	add_child(ocean)
 
-func _build_far() -> void:
-	var b := MB.new()
-	var n := 64
-	var cell := 2700.0 / n
-	for j in n + 1:
-		for i in n + 1:
-			var p := Vector2(-1350 + i * cell, -1350 + j * cell)
-			b.vert(Vector3(p.x, MapData.height(p.x, p.y) - 0.6 - (2.0 if p.distance_to(MapData.HILL) < 330.0 else 0.0), p.y), MapData.normal(p.x, p.y))
-	for j in n:
-		for i in n:
-			var a := j * (n + 1) + i
-			b.tri_i(a, a + 1, a + n + 2)
-			b.tri_i(a, a + n + 2, a + n + 1)
-	far = MeshInstance3D.new()
-	far.mesh = b.commit(Mats.m.far)
-	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(far)
+## três grades concêntricas (30, 180 e 600 m) presas a posições fixas do mundo, para o horizonte não tremer
+const FAR := [[30.0, 40], [180.0, 20], [600.0, 20]]
+
+func _far_gen(c: Vector2) -> void:
+	var out := []
+	var hole := Rect2()
+	for l in FAR.size():
+		var cell: float = FAR[l][0]
+		var n: int = FAR[l][1]
+		var nxt: float = FAR[mini(l + 1, 2)][0]
+		var o := (c / nxt).round() * nxt - Vector2(n, n) * cell
+		var b := MB.new()
+		var w := n * 2 + 1
+		var hs := PackedFloat32Array()
+		var land := false
+		for j in w:
+			for i in w:
+				var p := o + Vector2(i, j) * cell
+				var h := MapData.height(p.x, p.y) if absf(p.x) < 21000.0 and absf(p.y) < 13400.0 else -30.0
+				hs.append(h)
+				if h > -20.0: land = true
+		for j in w:
+			for i in w:
+				var p := o + Vector2(i, j) * cell
+				var k := j * w + i
+				var nn := Vector3(hs[j * w + maxi(i - 1, 0)] - hs[j * w + mini(i + 1, w - 1)], 2.0 * cell, hs[maxi(j - 1, 0) * w + i] - hs[mini(j + 1, w - 1) * w + i]).normalized()
+				b.col = Color(1.0 if not MapData.in_cap(p) and Terra.town_at(p) >= 0 else 0.0, 0, 0)
+				b.vert(Vector3(p.x, hs[k] - 0.5 - l * 2.0, p.y), nn)
+		for j in w - 1:
+			for i in w - 1:
+				var r := Rect2(o + Vector2(i, j) * cell, Vector2(cell, cell))
+				if l > 0 and hole.encloses(r): continue
+				var a := j * w + i
+				if hs[a] < -20.0 and hs[a + 1] < -20.0 and hs[a + w] < -20.0 and hs[a + w + 1] < -20.0: continue
+				b.tri_i(a, a + 1, a + w + 1)
+				b.tri_i(a, a + w + 1, a + w)
+		if l < 2: # saia na borda externa contra frestas entre níveis
+			var dp := 45.0 if l == 0 else 130.0
+			for e in 4:
+				for q in w - 1:
+					var a := (0 if e == 0 else w - 1) * w + q if e < 2 else q * w + (0 if e == 2 else w - 1)
+					var c2 := a + (1 if e < 2 else w)
+					if hs[a] < -8.0 and hs[c2] < -8.0: continue
+					var i := b.v.size()
+					b.col = b.c[a]
+					for v: int in [a, c2]: b.vert(b.v[v], b.n[v])
+					for v: int in [c2, a]: b.vert(b.v[v] - Vector3(0, dp, 0), b.n[v])
+					for v: int in [i, i + 1, i + 2, i, i + 2, i + 3]: b.ix.append(v)
+					for v: int in [i, i + 2, i + 1, i, i + 3, i + 2]: b.ix.append(v)
+		hole = Rect2(o, Vector2(n, n) * cell * 2.0).grow(-FAR[mini(l + 1, 2)][0])
+		out.append(b if land and not b.ix.is_empty() else null)
+	far_out = out
+	far_at = c
+
+func _far_apply() -> void:
+	for l in 3:
+		var b: MB = far_out[l]
+		far[l].mesh = b.commit(Mats.m.far) if b else null
+	far_out = []
 
 func _exit_tree() -> void:
 	if sky_task >= 0: WorkerThreadPool.wait_for_task_completion(sky_task)
+	if far_task >= 0: WorkerThreadPool.wait_for_task_completion(far_task)
 	for k: Vector2i in pending: WorkerThreadPool.wait_for_task_completion(pending[k])
 
 ## altura do chão jogável: relevo + calçadas; para spawns

@@ -43,10 +43,12 @@ static func init() -> void:
 
 	m.road = _sh("road", {noise_tex = tex.macro, normal_tex = tex.asphalt_n, rough_tex = tex.asphalt_r})
 	m.ground = _sh("ground", {noise_tex = tex.macro, sand_n = tex.sand_n, conc_n = tex.concrete_n})
-	m.far = _sh("far_ground", {noise_tex = tex.macro})
-	m.water = _sh("water", {wave_n = tex.water_n, noise_tex = tex.macro})
+	m.far = _sh("far_ground", {noise_tex = tex.macro, map_tex = load("res://assets/worldmap.png"), shore_tex = _shore()})
+	m.water = _sh("water", {wave_n = tex.water_n, noise_tex = tex.macro, shore_tex = tex.shore})
 	m.facade = _sh("facade", {noise_tex = tex.macro, wall_n = tex.wall_n})
 	m.prop = _sh("prop", {})
+	m.animal = _sh("animal", {})
+	m.bird = _sh("bird", {})
 	m.foliage = _sh("foliage", {})
 	m.car = _sh("car", {noise_tex = tex.macro})
 	m.human = _sh("human", {})
@@ -69,6 +71,10 @@ static func init() -> void:
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky.gdshader")
 	sky_mat.set_shader_parameter("cloud_tex", tex.cloud)
+
+static func _shore() -> ImageTexture:
+	tex.shore = ImageTexture.create_from_image(Terra.shore_image())
+	return tex.shore
 
 static func _sh(file: String, params: Dictionary) -> ShaderMaterial:
 	var s := ShaderMaterial.new()
@@ -95,6 +101,7 @@ static func emissive(c: Color, e := 1.0) -> StandardMaterial3D:
 static func bytes_estimate() -> int:
 	var t := 0
 	for k: String in tex:
+		if not tex[k] is NoiseTexture2D: continue
 		var x: NoiseTexture2D = tex[k]
 		t += int(x.width * x.height * (4 if x.as_normal_map else 1) * 1.33)
 	return t

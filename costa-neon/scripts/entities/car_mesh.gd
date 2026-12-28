@@ -9,7 +9,8 @@ static var beam_mesh: ArrayMesh
 static func get_mesh(kind: String) -> ArrayMesh:
 	if not cache.has(kind):
 		var s: Dictionary = SPECS[kind]
-		if s.has("boat"): cache[kind] = _jet(s) if "jet" in s.fl else _boat(s)
+		if s.has("air"): cache[kind] = _heli(s) if s.has("heli") else _plane(s)
+		elif s.has("boat"): cache[kind] = _jet(s) if "jet" in s.fl else _boat(s)
 		elif s.has("moto"): cache[kind] = _moto(s)
 		elif s.has("big"): cache[kind] = _truck(s)
 		else: cache[kind] = _car(s, s.geo)
@@ -437,3 +438,161 @@ static func beams() -> ArrayMesh:
 				b.tri_i(i, i + 1, i + 2); b.tri_i(i, i + 2, i + 3)
 	beam_mesh = b.commit(Mats.m.beam)
 	return beam_mesh
+
+# ---------------------------------------------------------------- aeronaves
+static func _hull(b: MB, st: Array, k := 12) -> void: ## [z, meia largura, meia altura, centro y]
+	var rs := []
+	for q: Array in st:
+		var pr := PackedVector3Array()
+		for i in k:
+			var a := TAU * i / k
+			pr.append(Vector3(cos(a) * q[1], q[3] + sin(a) * q[2], q[0]))
+		rs.append(pr)
+	b.loft(rs)
+
+static func _wheel(b: MB, p: Vector3, r: float) -> void:
+	b.u2 = Vector2(2, 0)
+	b.tube(p - Vector3(0.09, 0, 0), p + Vector3(0.09, 0, 0), r, r, 12)
+	b.u2 = Vector2(3, 0)
+	b.tube(p - Vector3(0.10, 0, 0), p + Vector3(0.10, 0, 0), r * 0.45, r * 0.45, 8)
+
+static func _heli(s: Dictionary) -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color.WHITE
+	var w: float = s.w * 0.5
+	var h: float = s.roof
+	var l: float = s.l
+	var cy := h * 0.46
+	b.u2 = Vector2(0, 0)
+	_hull(b, [[-l * 0.36, w * 0.16, h * 0.10, cy - 0.12], [-l * 0.32, w * 0.62, h * 0.22, cy - 0.05], [-l * 0.22, w * 0.95, h * 0.32, cy], [-l * 0.05, w, h * 0.34, cy + 0.03], [l * 0.08, w * 0.86, h * 0.31, cy + 0.08], [l * 0.17, w * 0.35, h * 0.17, cy + 0.22], [l * 0.30, w * 0.20, h * 0.10, cy + 0.30], [l * 0.60, w * 0.11, h * 0.055, cy + 0.36]], 16)
+	b.u2 = Vector2(1, 0) # bolha de vidro frontal e janelas
+	_hull(b, [[-l * 0.355, w * 0.14, h * 0.08, cy + 0.02], [-l * 0.315, w * 0.60, h * 0.19, cy + 0.10], [-l * 0.22, w * 0.90, h * 0.265, cy + 0.17], [-l * 0.13, w * 0.93, h * 0.27, cy + 0.17]], 16)
+	for sg: float in [-1.0, 1.0]: b.box(Vector3(sg * w * 0.965, cy + h * 0.08, l * 0.0), Vector3(0.09, h * 0.22, l * 0.13))
+	b.u2 = Vector2(11, 0) # cauda
+	b.box(Vector3(0, cy + 0.36 + h * 0.16, l * 0.59), Vector3(0.08, h * 0.42, 0.55))
+	b.box(Vector3(0, cy + 0.36, l * 0.50), Vector3(1.7, 0.06, 0.42))
+	b.u2 = Vector2(3, 0) # esquis
+	for sg: float in [-1.0, 1.0]:
+		b.tube(Vector3(sg * w * 1.12, 0.06, -l * 0.24), Vector3(sg * w * 1.12, 0.06, l * 0.16), 0.05, 0.05, 6)
+		b.tube(Vector3(sg * w * 1.12, 0.06, -l * 0.24), Vector3(sg * w * 1.12, 0.26, -l * 0.28), 0.05, 0.04, 6)
+		for z: float in [-l * 0.14, l * 0.07]: b.tube(Vector3(sg * w * 1.12, 0.06, z), Vector3(sg * w * 0.55, cy - h * 0.26, z), 0.04, 0.04, 6)
+	b.u2 = Vector2(2, 0)
+	b.tube(Vector3(0, cy + h * 0.30, -l * 0.02), Vector3(0, h + 0.10, -l * 0.02), 0.16, 0.09, 8)
+	b.box(Vector3(0, cy + h * 0.36, l * 0.05), Vector3(w * 0.8, h * 0.12, l * 0.16))
+	# rotor principal: região 12 gira em Y ao redor de (0, UV.x)
+	b.u2 = Vector2(12, 0)
+	b.u = Vector2(-l * 0.02, 0)
+	for k in 4:
+		var a := TAU * k / 4.0
+		b.xf = Transform3D(Basis(Vector3.UP, a), Vector3(0, h + 0.08, -l * 0.02))
+		b.box(Vector3(l * 0.27, 0, 0), Vector3(l * 0.52, 0.035, 0.24))
+	b.xf = Transform3D(Basis.IDENTITY, Vector3(0, h + 0.08, -l * 0.02))
+	b.tube(Vector3(0, -0.08, 0), Vector3(0, 0.08, 0), 0.17, 0.13, 8)
+	b.xf = Transform3D.IDENTITY
+	# rotor de cauda: região 7 já gira em X
+	b.u = Vector2(l * 0.59, cy + 0.36 + h * 0.16)
+	b.u2 = Vector2(7, 0)
+	b.col = Color(1, 1, 1, 0)
+	for k in 3:
+		var a := TAU * k / 3.0
+		var o := Vector3(0.14, cy + 0.36 + h * 0.16, l * 0.59)
+		b.tube(o, o + Vector3(0, sin(a), cos(a)) * h * 0.24, 0.05, 0.04, 4)
+	b.col = Color.WHITE
+	b.u = Vector2.ZERO
+	b.u2 = Vector2(4, 0); b.ball(Vector3(0, cy - h * 0.24, -l * 0.29), Vector3(0.13, 0.10, 0.13), 7, 4)
+	b.u2 = Vector2(9, 0); b.ball(Vector3(0, cy + 0.36 + h * 0.38, l * 0.59), Vector3.ONE * 0.08, 6, 4)
+	b.u2 = Vector2(10, 0); b.ball(Vector3(0, cy - h * 0.36, 0), Vector3.ONE * 0.08, 6, 4)
+	if s.has("armed"): _pods(b, w, cy, l)
+	return b.commit(Mats.m.car)
+
+static func _pods(b: MB, w: float, cy: float, l: float) -> void:
+	for sg: float in [-1.0, 1.0]:
+		b.u2 = Vector2(2, 0)
+		b.box(Vector3(sg * w * 1.25, cy - 0.35, -l * 0.05), Vector3(w * 0.9, 0.08, 0.5))
+		b.tube(Vector3(sg * w * 1.6, cy - 0.45, -l * 0.05 - 0.8), Vector3(sg * w * 1.6, cy - 0.45, -l * 0.05 + 0.7), 0.17, 0.17, 8)
+		b.u2 = Vector2(5, 0)
+		b.tube(Vector3(sg * w * 1.6, cy - 0.45, -l * 0.05 - 1.05), Vector3(sg * w * 1.6, cy - 0.45, -l * 0.05 - 0.8), 0.02, 0.14, 8)
+
+static func _plane(s: Dictionary) -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color.WHITE
+	var w: float = s.w * 0.5
+	var l: float = s.l
+	var h: float = s.roof
+	var jet: bool = s.has("jet")
+	var war: bool = s.has("armed")
+	var high: bool = s.id == "cessna" or s.id == "cargueiro"
+	var gear := 0.55 + w * 0.35
+	var cy := gear + w * 1.05
+	b.u2 = Vector2(0, 0)
+	var nose := 0.10 if jet else 0.42
+	_hull(b, [[-l * 0.5, w * nose, w * nose, cy - w * 0.15], [-l * 0.46, w * (0.45 if jet else 0.72), w * (0.45 if jet else 0.72), cy - w * 0.10], [-l * 0.36, w * 0.88, w * 0.92, cy], [-l * 0.18, w, w * 1.08, cy + w * 0.04], [l * 0.10, w * 0.98, w * 1.02, cy + w * 0.05], [l * 0.32, w * 0.55, w * 0.62, cy + w * 0.28], [l * 0.49, w * (0.42 if war else 0.12), w * (0.42 if war else 0.18), cy + w * 0.5]], 16)
+	b.u2 = Vector2(1, 0) # cabine
+	if war or s.id == "acrobata": _hull(b, [[-l * 0.30, w * 0.10, w * 0.12, cy + w * 0.80], [-l * 0.22, w * 0.55, w * 0.62, cy + w * 0.92], [-l * 0.10, w * 0.60, w * 0.72, cy + w * 0.95], [l * 0.02, w * 0.20, w * 0.25, cy + w * 0.95]])
+	else:
+		_hull(b, [[-l * 0.375, w * 0.55, w * 0.20, cy + w * 0.50], [-l * 0.33, w * 0.80, w * 0.42, cy + w * 0.55], [-l * 0.27, w * 0.90, w * 0.50, cy + w * 0.58]])
+		for k in (3 if l < 10.0 else 6): for sg: float in [-1.0, 1.0]: b.box(Vector3(sg * w * 0.97, cy + w * 0.42, -l * 0.20 + k * l * 0.055), Vector3(0.10, w * 0.38, l * 0.028))
+	# asas e empenagem como prismas enflechados
+	var span := l * (0.36 if war else (0.62 if not jet else 0.50))
+	var wy := cy + w * (0.98 if high else -0.45)
+	var ch := l * (0.34 if war else 0.17)
+	var sw := l * (0.24 if war else (0.13 if jet else 0.02))
+	b.u2 = Vector2(0, 0)
+	for sg: float in [-1.0, 1.0]:
+		_fin(b, Vector3(sg * w * 0.5, wy, -ch * 0.62), Vector3(sg * span, wy + span * 0.05, -ch * 0.62 + sw), ch, ch * (0.30 if war else 0.62), 0.13)
+		b.u2 = Vector2(11, 0)
+		_fin(b, Vector3(sg * w * 0.2, cy + w * 0.55, l * 0.36), Vector3(sg * span * 0.40, cy + w * 0.6, l * 0.36 + sw * 0.6), l * 0.11, l * 0.07, 0.07)
+		b.u2 = Vector2(9 if sg < 0.0 else 10, 0)
+		b.ball(Vector3(sg * span, wy + span * 0.05, -ch * 0.3 + sw), Vector3.ONE * 0.09, 6, 4)
+		if war:
+			b.u2 = Vector2(11, 0)
+			_fin(b, Vector3(sg * w * 0.7, cy + w * 0.7, l * 0.30), Vector3(sg * w * 1.25, h, l * 0.42), l * 0.13, l * 0.06, 0.08)
+		if s.has("twin"): _prop(b, Vector3(sg * span * 0.42, wy + (-0.25 if high else 0.12), -ch * 0.62 - l * 0.07), l * 0.10, w * 0.42)
+		if jet and not war:
+			b.u2 = Vector2(3, 0); b.tube(Vector3(sg * w * 1.55, cy + w * 0.55, l * 0.13), Vector3(sg * w * 1.55, cy + w * 0.55, l * 0.31), w * 0.46, w * 0.34, 12)
+			b.u2 = Vector2(2, 0); b.tube(Vector3(sg * w * 1.55, cy + w * 0.55, l * 0.128), Vector3(sg * w * 1.55, cy + w * 0.55, l * 0.32), w * 0.36, w * 0.22, 10)
+			b.box(Vector3(sg * w * 1.05, cy + w * 0.5, l * 0.21), Vector3(w * 0.5, 0.10, l * 0.08))
+	if not war:
+		b.u2 = Vector2(11, 0)
+		_fin(b, Vector3(0, cy + w * 0.6, l * 0.33), Vector3(0, h, l * 0.41), l * 0.15, l * 0.08, 0.09)
+	if not jet and not s.has("twin"): _prop(b, Vector3(0, cy - w * 0.15, -l * 0.5), l * 0.135, 0.0)
+	if war:
+		b.u2 = Vector2(2, 0); b.tube(Vector3(0, cy + w * 0.5, l * 0.47), Vector3(0, cy + w * 0.5, l * 0.53), w * 0.46, w * 0.38, 12)
+		b.u2 = Vector2(5, 0); b.tube(Vector3(0, cy + w * 0.5, l * 0.50), Vector3(0, cy + w * 0.5, l * 0.532), w * 0.28, w * 0.28, 10)
+		_pods(b, w * 1.1, cy - w * 0.35, l * 0.5)
+	# trem de pouso
+	var wr := 0.20 + w * 0.10
+	for p: Vector3 in [Vector3(0, wr, -l * 0.34), Vector3(-w * 1.1, wr, l * 0.03), Vector3(w * 1.1, wr, l * 0.03)]:
+		_wheel(b, p, wr)
+		b.u2 = Vector2(3, 0)
+		b.tube(p, Vector3(p.x * 0.5, cy - w * 0.6, p.z), 0.05, 0.06, 6)
+	b.u2 = Vector2(4, 0); b.ball(Vector3(0, cy - w * 0.75, -l * 0.42), Vector3(0.13, 0.09, 0.09), 6, 4)
+	return b.commit(Mats.m.car)
+
+static func _prop(b: MB, p: Vector3, r: float, nac: float) -> void:
+	if nac > 0.0:
+		b.u2 = Vector2(0, 0)
+		_nacelle(b, p, r, nac)
+	b.u2 = Vector2(13, 0) # região 13 gira em Z ao redor de UV
+	b.u = Vector2(p.x, p.y)
+	for k in 3:
+		var a := TAU * k / 3.0
+		b.xf = Transform3D(Basis(Vector3.BACK, a), p - Vector3(0, 0, 0.06))
+		b.box(Vector3(r * 0.5, 0, 0), Vector3(r, 0.13, 0.03))
+	b.xf = Transform3D.IDENTITY
+	b.ball(p - Vector3(0, 0, 0.08), Vector3(0.13, 0.13, 0.20), 8, 5)
+	b.u = Vector2.ZERO
+
+static func _nacelle(b: MB, p: Vector3, r: float, nac: float) -> void:
+	b.tube(p, p + Vector3(0, 0, r * 0.4), nac * 0.6, nac, 10)
+	b.tube(p + Vector3(0, 0, r * 0.4), p + Vector3(0, 0, r * 2.4), nac, nac * 0.35, 10)
+
+## superfície afilada: raiz a, ponta c, cordas e espessura
+static func _fin(b: MB, a: Vector3, c: Vector3, ca: float, cc: float, th: float) -> void:
+	var d := (c - a).normalized()
+	var n := d.cross(Vector3.BACK).normalized() * th * 0.5
+	var z := Vector3(0, 0, 1)
+	b.quad(a + n, c + n * 0.5, c + z * cc, a + z * ca, n.normalized())
+	b.quad(a - n, c - n * 0.5, c + z * cc, a + z * ca, -n.normalized())
+	b.quad(a + n, a - n, c - n * 0.5, c + n * 0.5, Vector3.FORWARD)
+	b.quad(c + n * 0.5, c - n * 0.5, c + z * cc, c + z * cc, d)

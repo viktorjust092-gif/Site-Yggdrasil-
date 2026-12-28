@@ -40,11 +40,13 @@ func _ready() -> void:
 		add_child(p)
 		pool2.append(p)
 	for d: Array in [["engine", "engine", false], ["skid", "skid", false], ["sea", "sea", false], ["wind", "wind", false],
-			["siren", "siren", true], ["ufo", "ufo", true], ["traffic", "engine", true], ["music", "music0", false]]:
+			["siren", "siren", true], ["ufo", "ufo", true], ["traffic", "engine", true], ["rotor", "rotor", false], ["music", "music0", false]]:
 		_add_loop(d[0], d[1], d[2])
 	task = WorkerThreadPool.add_task(_synth_all, false, "sfx")
 
 func _exit_tree() -> void:
+	for id: String in loops: loops[id].player.stop()
+	for p: Node in pool3 + pool2: p.stop()
 	if task >= 0: WorkerThreadPool.wait_for_task_completion(task)
 
 func _gen(rate: int, length: float) -> AudioStreamGenerator:
@@ -229,6 +231,10 @@ func _synth_all() -> void:
 	_store("secret", _tone([415.3, 523.3, 622.3, 830.6, 1244.5], 0.7, 3.5, 0.09), 0.55)
 	_store("horn", _horn(), 0.5)
 	_store("ray", _ray(), 0.75)
+	_store("laser", _sweep(0.20, 2600.0, 420.0, 13.0), 0.55)
+	_store("sabre", _sabre(), 0.6)
+	_store("grunt", _scream(150.0), 0.55)
+	_store("rotor", _rotor(), 0.7, false)
 	_store("scream0", _scream(620.0), 0.5)
 	_store("scream1", _scream(390.0), 0.5)
 	_store("engine", _engine(), 0.7, false)
@@ -264,6 +270,36 @@ func _ray() -> PackedFloat32Array:
 		var t := float(i) / R
 		p += TAU * (180.0 + 1700.0 * exp(-t * 9.0)) / R
 		a[i] = sin(p + 4.0 * sin(p * 0.51)) * exp(-t * 5.0)
+	return a
+
+func _sweep(dur: float, f0: float, f1: float, k: float) -> PackedFloat32Array:
+	var a := PackedFloat32Array(); a.resize(int(dur * R))
+	var p := 0.0
+	for i in a.size():
+		var t := float(i) / R
+		p += TAU * (f1 + (f0 - f1) * exp(-t * k)) / R
+		a[i] = (sin(p) + 0.4 * signf(sin(p * 0.5))) * exp(-t * 14.0)
+	return a
+
+## zumbido grave com varredura Doppler do golpe
+func _sabre() -> PackedFloat32Array:
+	var a := PackedFloat32Array(); a.resize(int(0.42 * R))
+	var p := 0.0
+	for i in a.size():
+		var t := float(i) / R
+		var e := sin(minf(t / 0.42, 1.0) * PI)
+		p += (88.0 + 75.0 * e) / R
+		a[i] = (fmod(p, 1.0) - 0.5 + 0.6 * sin(TAU * p * 2.01) + 0.25 * sin(TAU * p * 5.0)) * (0.35 + 0.65 * e) * minf((0.42 - t) * 20.0, 1.0)
+	return a
+
+func _rotor() -> PackedFloat32Array:
+	var a := PackedFloat32Array(); a.resize(R / 2)
+	var lp := 0.0
+	for i in a.size():
+		var t := float(i) / R
+		var b := pow(0.5 + 0.5 * cos(TAU * 12.0 * t), 5.0)
+		lp += (_rnd.randf() * 2.0 - 1.0 - lp) * 0.22
+		a[i] = lp * (0.25 + b * 1.7) + sin(TAU * 72.0 * t) * 0.22 * (0.4 + b)
 	return a
 
 func _scream(f: float) -> PackedFloat32Array:

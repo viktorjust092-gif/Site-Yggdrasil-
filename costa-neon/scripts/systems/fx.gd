@@ -2,8 +2,8 @@ class_name Fx
 extends Node3D
 ## Efeitos em pool: 2 MultiMesh de partículas (aditivo e alfa), marcas de pneu, traçantes e 4 luzes sem sombra.
 
-const NA := 110
-const NB := 130
+const NA := 150
+const NB := 140
 const NS := 220
 
 class Pool:
@@ -94,6 +94,7 @@ func _ready() -> void:
 		m.mesh = bm
 		m.material_override = tm
 		m.set_meta("a", tm); m.set_meta("b", ray)
+		_tm = tm
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		m.visible = false
 		add_child(m)
@@ -140,7 +141,7 @@ func _mm(n: int, mesh: Mesh, mat: Material) -> MultiMesh:
 	mm.use_custom_data = true
 	mm.mesh = mesh
 	mm.instance_count = n
-	mm.custom_aabb = AABB(Vector3(-1600, -30, -1600), Vector3(3200, 300, 3200))
+	mm.custom_aabb = AABB(Vector3(-21000, -40, -21000), Vector3(42000, 2500, 42000))
 	var i := MultiMeshInstance3D.new()
 	i.multimesh = mm
 	i.material_override = mat
@@ -214,24 +215,44 @@ func crash(p: Vector3, dv: float) -> void:
 	Sfx.play("crash", p, clampf(dv - 14.0, -10.0, 4.0), randf_range(0.8, 1.15))
 	for k in mini(int(dv), 12): add.emit(p + rv(0.6), rv(6.0) + Vector3.UP * 2.0, randf_range(0.2, 0.5), 0.12, 0.03, Color(1.0, 0.7, 0.3, 1.0), 9.0)
 
-func muzzle(xf: Transform3D, ray := false) -> void:
+var _tm: StandardMaterial3D
+var _tcol := {}
+
+## material de raio por cor, criado uma vez
+func _beam_mat(c: Color) -> StandardMaterial3D:
+	if not _tcol.has(c):
+		var m := _tm.duplicate() as StandardMaterial3D
+		m.albedo_color = c * 1.4
+		_tcol[c] = m
+	return _tcol[c]
+
+func zap(p: Vector3, c: Color) -> void:
+	if not near(p): return
+	add.emit(p, Vector3.ZERO, 0.14, 0.9, 0.2, Color(c, 1.0))
+	for k in 4: add.emit(p, rv(4.0) + Vector3.UP * 1.5, randf_range(0.12, 0.3), 0.12, 0.03, Color(c, 1.0), 9.0)
+
+## brilho contínuo acompanhando uma arma de luz
+func glow_at(p: Vector3, c: Color, s: float) -> void: add.emit(p, Vector3.ZERO, 0.05, s * 1.5, s * 1.2, Color(c, 0.35))
+
+func muzzle(xf: Transform3D, ray := false, cor := Color.TRANSPARENT) -> void:
+	var c := cor if cor.a > 0.0 else (Color(0.2, 1.0, 0.5) if ray else Color(1.0, 0.7, 0.25))
 	var p := xf.origin
 	flash.global_transform = Transform3D(Basis(xf.basis.x * 0.16, xf.basis.z * 0.75, xf.basis.y * 0.16), p)
-	flash.set_instance_shader_parameter("beam_color", Color(0.2, 1.0, 0.5) if ray else Color(1.0, 0.7, 0.25))
+	flash.set_instance_shader_parameter("beam_color", c)
 	flash.visible = true
 	_flash_t = 0.045
-	add.emit(p - xf.basis.z * 0.15, Vector3.ZERO, 0.06, 0.9, 0.5, Color(0.2, 1.0, 0.5, 1.0) if ray else Color(1.0, 0.65, 0.25, 1.0))
-	light(p, Color(0.3, 1.0, 0.5) if ray else Color(1.0, 0.75, 0.4), 3.0, 8.0, 0.07)
+	add.emit(p - xf.basis.z * 0.15, Vector3.ZERO, 0.06, 0.9, 0.5, Color(c, 1.0))
+	light(p, c, 3.0, 8.0, 0.07)
 
-func tracer(a: Vector3, b: Vector3, ray := false) -> void:
+func tracer(a: Vector3, b: Vector3, ray := false, cor := Color.TRANSPARENT) -> void:
 	var l := a.distance_to(b)
 	if l < 1.0: return
 	var m := tracers[tr_i]
 	tr_life[tr_i] = 0.16 if ray else 0.045
 	tr_i = (tr_i + 1) % tracers.size()
-	m.material_override = m.get_meta("b" if ray else "a")
+	m.material_override = _beam_mat(cor) if ray and cor.a > 0.0 else m.get_meta("b" if ray else "a")
 	var d := (b - a) / l
-	m.global_transform = Transform3D(Basis.looking_at(d, Vector3.UP if absf(d.y) < 0.98 else Vector3.RIGHT).scaled_local(Vector3(0.10 if ray else 0.018, 0.10 if ray else 0.018, l)), (a + b) * 0.5)
+	m.global_transform = Transform3D(Basis.looking_at(d, Vector3.UP if absf(d.y) < 0.98 else Vector3.RIGHT).scaled_local(Vector3(0.06 if ray else 0.018, 0.06 if ray else 0.018, l)), (a + b) * 0.5)
 	m.visible = true
 
 func skid(a: Vector3, b: Vector3, w := 0.22) -> void:
@@ -257,4 +278,5 @@ func explosion(p: Vector3, r: float, by_player: bool, ray := false) -> void:
 		if d < r and not (ray and by_player and d > r * 0.5): G.player.hurt((1.0 - d / r) * 85.0, p)
 	if G.pop: G.pop.blast(p, r, by_player)
 	if G.traffic: G.traffic.blast(p, r, by_player)
+	if G.life: G.life.blast(p, r, by_player)
 	if by_player and G.police: G.police.crime("explosao", p)

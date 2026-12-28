@@ -89,8 +89,9 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 0.55;
 #ifdef WET
 	float gutter = smoothstep(hw - 2.2, hw, abs(lat)) * 0.14 * COLOR.r;
-	float pud = smoothstep(0.60, 0.68, n1 * 0.72 + n2 * 0.26 + gutter + g_wet * 0.14) * step(0.05, g_wet);
-	float damp = g_wet * smoothstep(0.32, 0.66, n1 + n2 * 0.3);
+	float wt = g_wet * mix(0.22, 1.0, smoothstep(0.06, 0.2, UV2.y)); // rodovia e pista drenam melhor
+	float pud = smoothstep(0.60, 0.68, n1 * 0.72 + n2 * 0.26 + gutter + wt * 0.14) * step(0.05, g_wet) * mix(0.35, 1.0, smoothstep(0.06, 0.2, UV2.y));
+	float damp = wt * smoothstep(0.32, 0.66, n1 + n2 * 0.3);
 	col *= mix(1.0, 0.55, max(damp, pud));
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - wp);
 	vec2 nn = texture(normal_tex, wp.xz * 0.45).rg * 2.0 - 1.0;

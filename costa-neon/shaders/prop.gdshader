@@ -12,7 +12,7 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = 0.7;
 	SPECULAR = 0.3;
-	vec3 em = c * e.x * mix(0.15, 2.4, g_night);
+	vec3 em = e.x > 3.5 ? c * e.x * 0.28 : c * e.x * mix(0.15, 2.4, g_night);
 	int sg = int(e.y + 0.5);
 	if (sg > 0) {
 		// g_signal 0..1; cu.x = eixo (0 = N/S, 1 = L/O)

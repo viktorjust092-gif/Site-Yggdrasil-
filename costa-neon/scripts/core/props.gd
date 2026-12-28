@@ -24,6 +24,70 @@ static func init() -> void:
 	mesh.crane = _crane()
 	mesh.roof = _roof()
 	mesh.rock = _rock()
+	mesh.pine = _pine(8, 4)
+	mesh.pine_lo = _pine(5, 2)
+	mesh.cactus = _cactus()
+	mesh.grass = _blades(7, 0.55, 0.5, Color(0.17, 0.30, 0.07), Color(0.50, 0.52, 0.18))
+	mesh.corn = _blades(16, 2.2, 1.9, Color(0.10, 0.27, 0.05), Color(0.62, 0.58, 0.16))
+	mesh.cane = _blades(18, 2.7, 1.9, Color(0.20, 0.34, 0.10), Color(0.42, 0.55, 0.22))
+	mesh.hay = _hay()
+	mesh.fence = _fence()
+
+static func _pine(k: int, lv: int) -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color(0.25, 0.17, 0.11)
+	b.tube(Vector3.ZERO, Vector3(0, 2.4, 0), 0.24, 0.18, 5, false)
+	b.u2 = Vector2(0.3, 0)
+	for q in lv:
+		var t := float(q) / lv
+		var y := 1.7 + t * 6.0
+		b.col = Color(0.05, 0.17, 0.08).lerp(Color(0.12, 0.29, 0.11), t)
+		b.tube(Vector3(0, y, 0), Vector3(0, y + (3.4 if lv > 2 else 5.4), 0), 2.2 * (1.0 - t * 0.72), 0.04, k, true)
+	return b.commit(Mats.m.foliage)
+
+static func _cactus() -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color(0.16, 0.34, 0.16)
+	b.tube(Vector3.ZERO, Vector3(0, 3.4, 0), 0.27, 0.22, 8)
+	b.ball(Vector3(0, 3.4, 0), Vector3(0.22, 0.2, 0.22), 8, 4)
+	for s: float in [-1.0, 1.0]:
+		var y := 1.5 + s * 0.3
+		b.tube(Vector3(0, y, 0), Vector3(s * 0.8, y + 0.1, 0), 0.15, 0.15, 6)
+		b.tube(Vector3(s * 0.8, y, 0), Vector3(s * 0.8, y + 1.2, 0), 0.16, 0.13, 6)
+		b.ball(Vector3(s * 0.8, y + 1.2, 0), Vector3.ONE * 0.13, 6, 3)
+	return _p(b)
+
+## tufo de lâminas cruzadas; serve de capim, milho e cana
+static func _blades(n: int, h: float, w: float, c0: Color, c1: Color) -> ArrayMesh:
+	var b := MB.new()
+	for q in n:
+		var a := q * 2.39996
+		var d := Vector3(cos(a), 0, sin(a))
+		var o := Vector3((float(q) / n - 0.5) * w * 1.9 if h > 1.0 else d.x * w * 0.3, 0, d.z * 0.3)
+		var s := Vector3(-d.z, 0, d.x) * (0.05 + h * 0.035)
+		var hh := h * (0.75 + 0.25 * sin(q * 5.1))
+		b.u2 = Vector2.ZERO
+		b.col = c0
+		var i := b.vert(o - s, Vector3(d.x, 0.8, d.z).normalized())
+		b.vert(o + s, Vector3(d.x, 0.8, d.z).normalized())
+		b.u2 = Vector2(0.5, 0)
+		b.col = c1
+		b.vert(o + d * h * 0.28 + Vector3(0, hh, 0), Vector3(d.x, 0.8, d.z).normalized())
+		b.tri_i(i, i + 1, i + 2)
+	return b.commit(Mats.m.foliage)
+
+static func _hay() -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color(0.72, 0.56, 0.22)
+	b.tube(Vector3(-0.75, 0.8, 0), Vector3(0.75, 0.8, 0), 0.82, 0.82, 12)
+	return _p(b)
+
+static func _fence() -> ArrayMesh:
+	var b := MB.new()
+	b.col = Color(0.42, 0.30, 0.20)
+	for x: float in [-3.0, 0.0, 3.0]: b.box(Vector3(x, 0.6, 0), Vector3(0.15, 1.3, 0.15))
+	for y: float in [0.55, 1.0]: b.box(Vector3(0, y, 0), Vector3(8.0, 0.11, 0.06))
+	return _p(b)
 
 static func _p(b: MB) -> ArrayMesh: return b.commit(Mats.m.prop)
 

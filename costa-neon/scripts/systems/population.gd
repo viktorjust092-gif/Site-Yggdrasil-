@@ -25,7 +25,7 @@ func _ready() -> void:
 		_sleep(n)
 		free_list.append(n)
 
-func max_civ() -> int: return 20 if G.ultra else 9
+func max_civ() -> int: return 32 if G.ultra else 11
 
 func _sleep(n: Npc) -> void:
 	n.process_mode = Node.PROCESS_MODE_DISABLED
@@ -81,6 +81,7 @@ func _spawn_civ() -> void:
 		var ad := MapData.adj[a]
 		if ad.is_empty(): continue
 		var b := ad[rng.randi() % ad.size()]
+		if MapData.hw_edge.has(Vector2i(a, b)): continue
 		var e := MapData.edge_pts(a, b)
 		var i := rng.randi() % (e.size() - 1)
 		var q := e[i].lerp(e[i + 1], rng.randf_range(0.15, 0.85))
@@ -143,6 +144,7 @@ func _cull() -> void:
 
 # ---------------------------------------------------------------- eventos
 func alarm(p: Vector3, r: float, shot: bool) -> void:
+	if shot: G.life.alarm(p, r * 1.6)
 	var seen := false
 	for n in active:
 		if n.is_down() or n.role != Npc.R.CIV: continue

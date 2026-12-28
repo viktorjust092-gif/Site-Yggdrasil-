@@ -18,6 +18,12 @@ var npc_driver := false       ## há um civil/policial ao volante
 var is_cop := false
 var is_boat := false
 var is_moto := false
+var is_air := false
+var lift := 0.0               ## comando de subida (aeronaves)
+var spool := 0.0              ## rotação do motor 0..1
+var gun_cd := 0.0
+var gun_side := 1.0
+var by_pl := 0.0              ## segundos desde o último dano causado pelo jogador (regressivo)
 var lean := 0.0
 var hp := 100.0
 var dead := false
@@ -98,6 +104,9 @@ func setup(k: String, color := Color.TRANSPARENT) -> void:
 	spec = CarMesh.SPECS[k]
 	is_boat = spec.has("boat")
 	is_cop = spec.has("police")
+	is_air = spec.has("air")
+	vis.visibility_range_end = 1500.0 if is_air else 300.0
+	physics_material_override.friction = (0.5 if spec.has("heli") else 0.02) if is_air else 0.25
 	vis.mesh = CarMesh.get_mesh(k)
 	mass = spec.mass
 	var c := color if color.a > 0.0 else PAINTS[randi() % PAINTS.size()]
@@ -121,6 +130,11 @@ func setup(k: String, color := Color.TRANSPARENT) -> void:
 		_cs.position = Vector3(0, 0.45 + (spec.roof - 0.45) * 0.5, 0)
 		(_cs2.shape as BoxShape3D).size = Vector3(0.5, 0.3, 0.5)
 		_cs2.position = Vector3(0, 1.2, 0)
+	if is_air:
+		(_cs.shape as BoxShape3D).size = Vector3(spec.w * 1.1, spec.roof * 0.72, spec.l * 0.72)
+		_cs.position = Vector3(0, spec.roof * 0.36 + 0.02, -spec.l * 0.05)
+		(_cs2.shape as BoxShape3D).size = Vector3(spec.w * 0.5, 0.6, spec.l * 0.3)
+		_cs2.position = Vector3(0, spec.roof * 0.6, spec.l * 0.32)
 	center_of_mass = Vector3(0, 0.38 if not is_moto else 0.30, 0.05) if not is_boat else Vector3(0, 0.1, 0.4)
 	vis.position = Vector3.ZERO
 	vis.rotation = Vector3.ZERO
@@ -134,6 +148,7 @@ func reset_state() -> void:
 	burn = 0.0
 	throttle = 0.0; steer = 0.0; brake = 0.0; hand = false
 	siren = false; lights = false; npc_driver = false; driver = null; mission_lock = false
+	lift = 0.0; spool = 0.0; gun_cd = 0.0; by_pl = 0.0
 	panic = 0.0; stuck = 0.0; t_speed = 0.0; st = 0.0; _flip = 0.0
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -167,6 +182,7 @@ func show_driver(v: bool, r: RandomNumberGenerator = null) -> void:
 func seat() -> Vector3:
 	if is_moto: return Vector3(0, 0.66 - (0.14 if "chopper" in spec.fl else 0.0), 0.34)
 	if kind == "jet": return Vector3(0, 0.80, 0.45)
+	if is_air: return Vector3(-0.22 * spec.w if spec.w > 1.5 else 0.0, spec.roof * 0.22, -spec.l * (0.17 if spec.has("heli") else 0.2))
 	if is_boat: return Vector3(-0.45 * spec.w / 2.4, 0.98, 1.0 + spec.l * 0.5 - 3.6)
 	if spec.has("big"): return Vector3(-spec.w * 0.24, 1.05, -spec.l * 0.5 + 0.95)
 	return Vector3(-0.38, (minf(spec.belt - 0.62, spec.roof - 1.16) if not spec.open else spec.belt - 0.40) + (0.12 if spec.geo in ["suv", "van", "pickup"] else 0.0), spec.c1 + (0.52 if spec.open else 0.45))
@@ -180,7 +196,10 @@ func _process(dt: float) -> void:
 	if mode == M.PARKED and driver == null and burn <= 0.0 and not npc_driver:
 		return
 	fwd_speed = -global_basis.z.dot(linear_velocity) if mode == M.DYN else t_speed
-	if not is_boat: spin = fmod(spin - fwd_speed / spec.r * dt, TAU)
+	if is_air:
+		spin = fmod(spin + spool * 23.0 * dt, TAU)
+		fwd_speed = linear_velocity.length() * signf(fwd_speed)
+	elif not is_boat: spin = fmod(spin - fwd_speed / spec.r * dt, TAU)
 	if is_moto:
 		var tl := clampf(-steer * absf(fwd_speed) * 0.035, -0.62, 0.62) if mode == M.DYN else 0.0
 		lean = lerpf(lean, tl if grounded > 0 or mode != M.DYN else 0.0, minf(dt * 6.0, 1.0))
@@ -192,7 +211,7 @@ func _process(dt: float) -> void:
 			rd.rotation.z = lean
 	_push_state()
 	var near := G.cam != null and G.cam.global_position.distance_squared_to(global_position) < 22500.0
-	var on: bool = lights and not dead and near and G.sky.night > 0.15
+	var on: bool = lights and not dead and near and not is_air and G.sky.night > 0.15
 	beams.visible = on
 	pool.visible = on and grounded > 0 or on and mode == M.TRAFFIC
 	if hp < 32.0 and not dead and near: G.fx.smoke(global_transform * Vector3(0, 1.0, -spec.l * 0.36), hp < 12.0)
@@ -206,7 +225,13 @@ func _push_state() -> void:
 
 func _physics_process(dt: float) -> void:
 	if mode != M.DYN: return
-	if is_boat:
+	by_pl -= dt
+	if not is_air: # colisões empilhadas não catapultam carros
+		var lv := linear_velocity
+		if lv.y > 16.0: linear_velocity.y = 16.0
+	if is_air:
+		_fly(dt)
+	elif is_boat:
 		_boat(dt)
 	else:
 		_car(dt)
@@ -218,7 +243,7 @@ func _physics_process(dt: float) -> void:
 		if driver == G.player and dv > 14.0: G.player.hurt((dv - 14.0) * 1.6, global_position)
 	_pv = linear_velocity
 	if dead or driver != null or npc_driver: return
-	if linear_velocity.length_squared() < 0.05 and grounded >= 3: set_mode(M.PARKED)
+	if linear_velocity.length_squared() < 0.05 and grounded >= 3 and spool <= 0.0: set_mode(M.PARKED)
 
 func _car(dt: float) -> void:
 	var up := global_basis.y
@@ -299,7 +324,9 @@ func _car(dt: float) -> void:
 			linear_velocity = Vector3.ZERO
 			angular_velocity = Vector3.ZERO
 	else: _flip = 0.0
-	# água
+	_drown()
+
+func _drown() -> void:
 	var wy := MapData.wave(global_position.x, global_position.z, G.time)
 	if global_position.y < wy - 0.6 and MapData.shore_d(Vector2(global_position.x, global_position.z)) > -4.0:
 		apply_central_force(Vector3.UP * mass * 7.0 - linear_velocity * mass * 1.6)
@@ -309,6 +336,75 @@ func _car(dt: float) -> void:
 			siren = false
 			G.fx.splash(global_position, 3.0)
 			if driver == G.player: G.player.exit_vehicle(true)
+
+func altitude() -> float: return global_position.y - maxf(MapData.height(global_position.x, global_position.z), MapData.WATER_Y)
+
+## voo assistido: a velocidade persegue o alvo e o corpo se inclina de acordo
+func _fly(dt: float) -> void:
+	var on := driver != null and not dead and hp > 0.0
+	spool = move_toward(spool, 1.0 if on else 0.0, dt * (0.55 if on else 0.35))
+	gun_cd -= dt
+	var ss := get_world_3d().direct_space_state
+	var o := global_position + Vector3.UP * 0.4
+	var h := ss.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - Vector3.UP * 0.75, 1 | 4, [get_rid()]))
+	grounded = 0 if h.is_empty() else 4
+	var f := -global_basis.z
+	var flat := Vector3(f.x, 0, f.z).normalized()
+	var v := linear_velocity
+	if dead or (not on and grounded == 0 and spool < 0.05):
+		_drown()
+		return
+	var tp := 0.0 # inclinação, rolagem e guinada desejadas
+	var tr := 0.0
+	var ty := 0.0
+	if spec.has("heli"):
+		if spool > 0.75:
+			var want: Vector3 = flat * throttle * spec.top * (1.0 if throttle > 0.0 else 0.45) + Vector3.UP * lift * (11.0 if lift > 0.0 else 9.0)
+			if global_position.y > 1500.0: want.y = minf(want.y, 0.0)
+			if grounded > 0 and lift <= 0.0: want = Vector3(0, -1, 0)
+			if not on: want = Vector3(v.x * 0.9, -5.0, v.z * 0.9)
+			var k := Vector3(0.55, 1.8, 0.55)
+			apply_central_force((want - v) * k * mass + Vector3.UP * mass * 9.8)
+			if grounded == 0:
+				tp = -throttle * 0.30
+				tr = steer * 0.32
+				ty = steer * 1.35
+		elif grounded == 0: apply_central_force(Vector3.UP * mass * 9.8 * spool)
+	else:
+		var sp := v.length() if grounded == 0 and f.dot(v) > 0.0 else maxf(f.dot(v), 0.0) # no ar a energia não se perde nas curvas
+		var vt: float = spec.top * 0.36
+		var air := clampf(sp / vt, 0.0, 1.0)
+		var goal: float = (spec.top if throttle > 0.05 else (spec.top * 0.42 if throttle < -0.05 else maxf(sp, spec.top * 0.62))) if grounded == 0 else (spec.top if throttle > 0.05 else 0.0)
+		var ac: float = spec.acc * spool * (1.0 if throttle >= -0.05 else 0.6)
+		if on: sp = move_toward(sp, goal, dt * (ac if goal > sp else (7.0 if grounded > 0 else ac)))
+		if grounded > 0 and throttle < -0.05 and sp < 1.0: sp = -3.0
+		if grounded > 0 and not (lift > 0.0 and air > 0.95):
+			v = flat * sp + Vector3.UP * minf(v.y, 0.5)
+			ty = steer * clampf(sp / 9.0, -0.4, 1.0) * 0.8
+		else:
+			var dir := f
+			if air < 0.95: dir = (f + Vector3.DOWN * (1.0 - air) * 1.4).normalized() # estol: o nariz cai
+			v = v.lerp(dir * sp, minf(dt * 2.4, 1.0))
+			if v.length() > 1.0: v = v.normalized() * sp
+			tp = lift * 0.62 if air > 0.95 else -0.35
+			if altitude() < spec.l * 0.6: tp = clampf(tp, -0.25, 0.16) # não raspa a cauda na decolagem
+			if global_position.y > 2200.0: tp = minf(tp, 0.0)
+			tr = steer * 0.95
+			ty = steer * 0.75
+			apply_central_force(Vector3.UP * mass * 9.8 * air)
+		linear_velocity = v
+	# controle de atitude: gira para a base alvo
+	var yaw := atan2(global_basis.z.x, global_basis.z.z)
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tp) * Basis(Vector3.BACK, tr)
+	var q := (b * global_basis.inverse()).get_rotation_quaternion()
+	var ang := q.get_angle()
+	var ax := q.get_axis() if ang > 0.001 else Vector3.UP
+	if ang > PI: ang -= TAU
+	angular_velocity = angular_velocity.lerp(ax * ang * 3.2 + Vector3.UP * ty, minf(dt * 5.0, 1.0))
+	if spool > 0.7 and altitude() < 6.0 and spec.has("heli") and Engine.get_physics_frames() % 5 == 0:
+		var a := randf() * TAU
+		G.fx.dust(Vector3(global_position.x + cos(a) * 4.0, global_position.y - altitude() + 0.3, global_position.z + sin(a) * 4.0), 1.6, Color(0.75, 0.70, 0.6, 0.22))
+	_drown()
 
 func _boat(dt: float) -> void:
 	var up := global_basis.y
@@ -342,6 +438,7 @@ func _boat(dt: float) -> void:
 func damage(d: float, bullet := true, by_player := false) -> void:
 	if dead: return
 	if mission_lock and by_player: d *= 0.4
+	if by_player: by_pl = 12.0
 	hp -= d * (0.55 if bullet else 1.0)
 	if by_player and is_cop and G.police: G.police.crime("policial", global_position)
 	if hp <= 0.0 and burn <= 0.0:
@@ -371,7 +468,7 @@ func explode() -> void:
 	_push_state()
 	var p := global_position
 	if driver == G.player: G.player.exit_vehicle(true); G.player.hurt(130.0, p)
-	G.fx.explosion(p + Vector3.UP, 7.0, true)
+	G.fx.explosion(p + Vector3.UP, 7.0, by_pl > 0.0)
 
 # ---------------------------------------------------------------- piloto automático (polícia, rivais)
 var ai_rev := 0.0

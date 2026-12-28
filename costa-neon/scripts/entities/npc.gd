@@ -86,7 +86,7 @@ func spawn(r: R, p: Vector3, rng: RandomNumberGenerator) -> void:
 			hp = 80.0
 			vis.colors(HumanBody.SKINS[rng.randi() % 6], Color("5a1f8f"), Color("17131f"), Color("c8f03c"))
 			vis.dress(3, rng.randi() % 3, 0, 0.5, Color("c8f03c"), Color("e8e8e8"))
-			gun.mesh = G.player.weapons.meshes[1 if rng.randf() < 0.6 else 2]
+			gun.mesh = G.player.weapons.meshes[[1, 1, 2, Weapons.IX.mp40, Weapons.IX.ak47, Weapons.IX.uzi][rng.randi() % 6]]
 			cash = rng.randi_range(60, 180)
 
 func make_heavy() -> void:
@@ -94,7 +94,7 @@ func make_heavy() -> void:
 	hp = 190.0
 	vis.colors(HumanBody.SKINS[1], Color("15171c"), Color("15171c"), Color("15171c"))
 	vis.dress(0, 2, 0, 1.0, Color("333333"), Color("0a0a0a"))
-	gun.mesh = G.player.weapons.meshes[2]
+	gun.mesh = G.player.weapons.meshes[Weapons.IX.m4]
 
 func set_walk(a: int, b: int, s: float) -> void:
 	node_a = a
@@ -119,7 +119,7 @@ func _next_walk() -> void:
 	var best := node_a
 	var bs := -9.0
 	for c in MapData.adj[node_b]:
-		if c == node_a: continue
+		if c == node_a or MapData.hw_edge.has(Vector2i(node_b, c)): continue
 		var e := MapData.edge_pts(node_b, c)
 		var nd := (e[1] - e[0]).normalized()
 		var sc := d.cross(nd) * side + randf() * 0.35

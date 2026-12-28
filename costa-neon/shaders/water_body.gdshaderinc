@@ -1,11 +1,19 @@
 #include "common.gdshaderinc"
 uniform sampler2D wave_n : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D shore_tex : repeat_disable, filter_linear; // distância da costa do arquipélago (R8, 4 m por nível)
 varying vec3 wp;
+float shore_w(vec2 p) {
+	float s = ring_s(p);
+	float t = smoothstep(300.0, 500.0, s);
+	float d = shore_d(p);
+	if (t > 0.0) { d = mix(d, (textureLod(shore_tex, (p + vec2(20000.0, 12800.0)) / vec2(40000.0, 25600.0), 0.0).r * 255.0 - 128.0) * 4.0, t); }
+	return d;
+}
 varying float sd;
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	sd = shore_d(wp.xz);
+	sd = shore_w(wp.xz);
 	// MESMA fórmula de MapData.wave()
 	float amp = 0.12 + 0.30 * smoothstep(10.0, 260.0, sd);
 	float h = sin(wp.x * 0.085 + g_time * 1.1) * 0.5 + sin(wp.z * 0.11 - g_time * 0.9) * 0.35 + sin((wp.x + wp.z) * 0.043 + g_time * 0.7) * 0.6;
@@ -13,7 +21,7 @@ void vertex() {
 	wp.y += h * amp;
 }
 void fragment() {
-	float s = shore_d(wp.xz);
+	float s = shore_w(wp.xz);
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wp);
 	float dist = length(CAMERA_POSITION_WORLD - wp);
 	vec2 a = texture(wave_n, wp.xz * 0.045 + g_time * vec2(0.012, 0.009)).rg;

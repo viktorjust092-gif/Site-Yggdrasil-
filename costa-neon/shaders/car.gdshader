@@ -33,6 +33,17 @@ void vertex() {
 		} else {
 			VERTEX = c + p;
 		}
+	} else if (reg == 12) { // rotor principal
+		float s = sin(state.x);
+		float k = cos(state.x);
+		vec2 p = vec2(VERTEX.x, VERTEX.z - UV.x);
+		VERTEX = vec3(p.x * k + p.y * s, VERTEX.y, UV.x - p.x * s + p.y * k);
+		NORMAL = vec3(NORMAL.x * k + NORMAL.z * s, NORMAL.y, -NORMAL.x * s + NORMAL.z * k);
+	} else if (reg == 13) { // hélice
+		float s = sin(state.x);
+		float k = cos(state.x);
+		vec2 p = VERTEX.xy - UV;
+		VERTEX.xy = UV + vec2(p.x * k - p.y * s, p.x * s + p.y * k);
 	} else {
 		VERTEX.y += fx.z;
 		// amassado
@@ -71,7 +82,7 @@ void fragment() {
 		c = vec3(0.015, 0.02, 0.025);
 		em = sk * (0.16 + 0.7 * pow(1.0 - nv, 4.0));
 		ro = 0.1;
-	} else if (reg == 2 || reg == 6) {
+	} else if (reg == 2 || reg == 6 || reg >= 12) {
 		c = reg == 2 ? vec3(0.022) : vec3(0.014);
 		em = sk * 0.03;
 		ro = 0.7;

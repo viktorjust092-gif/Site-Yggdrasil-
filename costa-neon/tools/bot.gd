@@ -97,18 +97,36 @@ func t_armas() -> void:
 	G.owned.fuzil = true
 	G.has_raygun = true
 	await go(Vector3(10.5, 0.3, 12))
+	for i in Weapons.DB.size(): pl.weapons.own(i)
+	pl.weapons.give_ammo(1.0)
+	for q in 8:
+		await tap("weapon_%d" % (q + 1))
+		ok(pl.weapons.w().slot == q, "tecla %d abre %s (%s)" % [q + 1, Weapons.SLOTS[q], pl.weapons.w().nome])
+	var bad := []
 	Input.action_press("aim")
-	for i in range(0, 6):
-		await tap("weapon_%d" % (i + 1))
-		ok(pl.weapons.cur == i, "seleciona arma %d" % (i + 1))
+	pl.pitch = 0.15
+	for i in Weapons.DB.size():
+		pl.weapons.select(i)
+		pl.weapons.cd = 0.0
+		var d: Dictionary = Weapons.DB[i]
+		await wait(0.1)
 		var c: int = pl.weapons.clip[i]
-		await hold("fire", 0.5)
-		if i > 0:
-			ok(pl.weapons.clip[i] < c, "atira: %s %d -> %d" % [pl.weapons.w().nome, c, pl.weapons.clip[i]])
-			await tap("reload")
-			await wait(2.4)
-			ok(pl.weapons.clip[i] == pl.weapons.w().mag, "recarrega")
+		await hold("fire", 1.0 if d.id in ["minigun", "gatlaser"] else 0.3)
+		immortal()
+		if d.modo == "melee":
+			if pl.weapons.cd <= 0.0 and pl.weapons.punch_t <= 0.0: bad.append(d.nome + ": não golpeia")
+			continue
+		if pl.weapons.clip[i] >= c and pl.weapons.reloading <= 0.0: bad.append(d.nome + ": não atira")
+		pl.weapons.reloading = 0.0
+		pl.weapons.clip[i] = 0
+		pl.weapons.start_reload()
+		await wait(d.reload + 0.15)
+		if pl.weapons.clip[i] <= 0: bad.append(d.nome + ": não recarrega")
+		immortal()
 	Input.action_release("aim")
+	ok(bad.is_empty(), "%d armas atiram e recarregam %s" % [Weapons.DB.size(), bad])
+	G.save_game()
+	ok(G.owned.has("w_vector") and G.owned.has("w_parafal"), "arsenal salvo")
 	# alvo humano
 	pl.weapons.select(1)
 	var n: Npc = G.pop.take(Npc.R.CIV, pl.global_position + Vector3(0, 0, -6))
@@ -129,6 +147,116 @@ func t_armas() -> void:
 	ok(killed, "acerta e derruba pedestre")
 	ok(G.pop.pick.items.any(func(q: Variant) -> bool: return q.life > 0.0), "pedestre solta itens")
 
+func t_voo() -> void: ## toda aeronave decola, voa, vira e o jogador salta de paraquedas
+	G.police.suspended = true
+	G.traffic.enabled = false
+	await go(Vector3(-3300, 0.5, 440))
+	G.traffic.clear_near(pl.global_position, 1e6)
+	for k: String in Catalog.ids("air"):
+		if OS.get_cmdline_user_args().has("--trace") and k != "cargueiro" and k != "jato": continue
+		var heli: bool = CarMesh.SPECS[k].has("heli")
+		await go(Vector3(-2520, 0.5, 440))
+		var v: Vehicle = G.traffic.take(k, Vector3(-2450, 0.35, 480), PI * 0.5)
+		pl.enter_vehicle(v)
+		await wait(2.5)
+		Input.action_press("move_forward")
+		if heli: Input.action_press("handbrake")
+		else:
+			await wait(9.0)
+			Input.action_press("handbrake")
+		for q in 5:
+			if OS.get_cmdline_user_args().has("--trace"): print("   ", k, " ", v.global_position.round(), " v ", v.linear_velocity.round(), " piso ", v.grounded, " spool ", v.spool, " incl ", snappedf(v.global_rotation.x, 0.01), " ", v.get_colliding_bodies())
+			await wait(1.0)
+		Input.action_release("handbrake")
+		await wait(3.0)
+		var h := v.altitude()
+		var y0 := v.global_rotation.y
+		Input.action_press("move_left")
+		await wait(2.5)
+		Input.action_release("move_left")
+		var dy := absf(angle_difference(y0, v.global_rotation.y))
+		ok(h > 15.0 and dy > 0.6 and not v.dead and v.global_basis.y.y > 0.2, "%s: altura %.0f m, %.0f km/h, curva %.1f rad" % [v.spec.nome, h, v.linear_velocity.length() * 3.6, dy])
+		Input.action_release("move_forward")
+		immortal()
+		if k == "caca":
+			var n0: int = G.pop.active.size()
+			await hold("fire", 0.3)
+			ok(pl.weapons.shots.any(func(q: Dictionary) -> bool: return q.on), "caça dispara míssil (%d)" % n0)
+			pl.exit_vehicle(true)
+			await wait(1.5)
+			await tap("jump")
+			ok(pl.chute.visible, "paraquedas abre")
+			await wait(1.5)
+			var y1 := pl.global_position.y
+			await wait(2.0)
+			ok((y1 - pl.global_position.y) / 2.0 < 7.5, "desce devagar: %.1f m/s" % ((y1 - pl.global_position.y) / 2.0))
+		else: pl.exit_vehicle(true)
+		G.traffic.release(v)
+		G.traffic.clear_near(v.global_position, 50.0)
+		immortal()
+
+func t_vida() -> void: ## bichos por bioma, caça, onça, aves, barcos, aviões
+	G.police.suspended = true
+	var seen := {}
+	for b: int in [Terra.B.CAMPO, Terra.B.MATA, Terra.B.LAVOURA, Terra.B.DESERTO]:
+		var r := RandomNumberGenerator.new()
+		r.seed = b * 7
+		for i in 20000:
+			var p := Vector2(r.randf_range(-19000, 19000), r.randf_range(-12000, 12000))
+			if Terra.biome(p.x, p.y) != b or Terra.shore(p.x, p.y) > -300.0 or Terra.road_at(p).x < 100.0 or Terra.biome(p.x + 80, p.y) != b or Terra.biome(p.x - 80, p.y) != b: continue
+			await go(Vector3(p.x, Terra.height(p.x, p.y) + 0.5, p.y))
+			break
+		for i in 12:
+			await wait(1.0)
+			immortal()
+		for a: Animal in G.life.active: seen[a.kind] = true
+		ok(G.life.active.size() >= 2, "%s: %d bichos" % [Terra.BIO[b], G.life.active.size()])
+	print("   espécies vistas: ", seen.keys())
+	G.life.clear()
+	G.life.enabled = false
+	var f := pl.global_position
+	var a: Animal = G.life.take("veado", Vector3(f.x, MapData.height(f.x, f.z - 12), f.z - 12))
+	await wait(2.0)
+	ok(a.global_position.distance_to(f) > 16.0 or a.state == Animal.St.FLEE, "veado foge")
+	a.hit(500.0, a.global_position, Vector3.FORWARD, true)
+	ok(a.is_down() and G.stats.get("caca", 0) >= 1, "caça registrada")
+	var o: Animal = G.life.take("onca", Vector3(f.x, MapData.height(f.x, f.z - 10), f.z - 10))
+	pl.hp = 100.0
+	await wait(5.0)
+	ok(pl.hp < 100.0 or pl.dead, "onça ataca (vida %.0f, %s)" % [pl.hp, o.state])
+	immortal()
+	G.life.enabled = true
+	ok(G.life.sky.any(func(q: Dictionary) -> bool: return q.n.visible), "tráfego aéreo")
+	await go(Vector3(1090, 0.5, 40))
+	await wait(2.0)
+	ok(G.life.boats.any(func(q: Dictionary) -> bool: return q.n.visible), "barcos navegando")
+
+func t_mapa() -> void: ## mapa-múndi, táxi e lojas das cidades
+	G.menu.open_map(G.menu.close)
+	await wait(0.2)
+	ok(Places.LIST.size() >= 18 + Terra.towns.size() * 4, "%d lojas e casas no arquipélago" % Places.LIST.size())
+	var t: Dictionary = Terra.towns[8]
+	G.money = 100000
+	G.hud.waypoint = Vector3(t.pos.x, 0, t.pos.y)
+	G.menu._upd_taxi()
+	ok(not G.menu._taxi.disabled, G.menu._taxi.text)
+	G.menu._call_taxi()
+	await get_tree().create_timer(3.0, true, false, true).timeout
+	ok(G.state == G.S.PLAY and Vector2(pl.global_position.x, pl.global_position.z).distance_to(t.pos) < 400.0, "táxi chegou a " + t.nome)
+	ok(G.money < 100000, "corrida cobrada")
+	var miss := []
+	for e: Array in Places.LIST:
+		if absf(G.places.pos[e[1]].x) < 1500.0 and absf(G.places.pos[e[1]].z) < 1500.0: continue
+		if e[1].ends_with("_t8"):
+			await go(G.places.pos[e[1]] + Vector3.UP * 0.4)
+			await wait(0.4)
+			if G.places.prompt_at(pl.global_position, e[0] == "oficina").is_empty(): miss.append(e[2])
+	ok(miss.is_empty(), "lojas de %s acessíveis %s" % [t.nome, miss])
+	pl.global_position = Vector3(t.pos.x, 0.5, t.pos.y)
+	G.main.game_over("wasted")
+	await get_tree().create_timer(5.0, true, false, true).timeout
+	ok(Vector2(pl.global_position.x, pl.global_position.z).distance_to(t.pos) < 400.0 or G.spawn_home != "", "renasce na cidade mais próxima")
+
 func t_veiculos() -> void: ## todos os 96 veículos aceleram e continuam de pé
 	G.police.suspended = true
 	G.traffic.enabled = false
@@ -136,7 +264,7 @@ func t_veiculos() -> void: ## todos os 96 veículos aceleram e continuam de pé
 	var bad := []
 	var slow := []
 	var ids := CarMesh.SPECS.keys()
-	var land := ids.filter(func(k: String) -> bool: return not CarMesh.SPECS[k].has("boat"))
+	var land := ids.filter(func(k: String) -> bool: return not CarMesh.SPECS[k].has("boat") and not CarMesh.SPECS[k].has("air"))
 	print("   tipos: ", ids.size())
 	ok(ids.size() >= 80, "80+ tipos de veículos")
 	for b in range(0, land.size(), 7):
@@ -239,6 +367,9 @@ func t_policia() -> void:
 # ---------------------------------------------------------------- missões
 func autopilot(dst: Callable, sp0: float, t: float, done: Callable) -> bool:
 	var sp := sp0
+	var stk := 0.0
+	var rev := 0.0
+	var side := 1.0
 	for i in int(t * 60.0):
 		if done.call(): return true
 		immortal()
@@ -258,7 +389,18 @@ func autopilot(dst: Callable, sp0: float, t: float, done: Callable) -> bool:
 		tg += Vector2(-dv.y, dv.x) * 2.0
 		if absf(v.fwd_speed) < 0.5 and i % 120 == 0:
 			for o: Vehicle in G.traffic.all(): if o != v and o.global_position.distance_to(v.global_position) < 8.0: print("      bloqueio: ", o.kind, " modo ", o.mode, " policial ", o.is_cop, " ", (o.global_position - v.global_position).round())
-		v.ai_drive(Vector3(tg.x, 0, tg.y), sp, 1.0 / 60.0)
+		# preso: dá ré longa esterçando e depois contorna pelo outro lado, como um jogador faria
+		stk = stk + 1.0 / 60.0 if absf(v.fwd_speed) < 1.5 and rev <= 0.0 else maxf(stk - 0.05, 0.0)
+		if stk > 1.4:
+			stk = 0.0
+			rev = 4.0
+			side = -side
+		rev -= 1.0 / 60.0
+		if rev > 2.0:
+			v.brake = 0.0
+			v.throttle = -1.0
+			v.steer = side
+		else: v.ai_drive(Vector3(tg.x, 0, tg.y) + Vector3(-dv.y, 0, dv.x) * (side * 5.0 if rev > 0.0 else 0.0), sp, 1.0 / 60.0)
 		pl.global_position = v.global_position
 		await get_tree().physics_frame
 	return done.call()
@@ -299,12 +441,13 @@ func t_m2() -> void:
 	ok(G.missions.si == 1 and G.police.stars >= 2, "perseguição: %d estrelas" % G.police.stars)
 	await autopilot(func() -> Vector3: return G.missions.target, 24.0, 165.0, func() -> bool: return G.missions.si != 1)
 	pl.set_physics_process(true)
-	print("   etapa %d, tempo restante %.0f, pos %s" % [G.missions.si, G.missions.time_left, pl.global_position])
+	print("   etapa %d, tempo restante %.0f, pos %s, em pé %.2f, vida do furgão %.0f" % [G.missions.si, G.missions.time_left, pl.global_position, pl.vehicle.global_basis.y.y if pl.vehicle else 9.0, pl.vehicle.hp if pl.vehicle else -1.0])
 	ok(G.missions.si == 2 or G.missions_done.has("carga"), "entregou")
 	if pl.vehicle: pl.exit_vehicle(true)
 	await go(Vector3(-480, 70.5, -440))
 	G.police.last_pos = Vector3(700, 0, 700)
 	ok(await until(func() -> bool: immortal(); return G.missions_done.has("carga"), 70.0), "missão concluída")
+	print("   estrelas %d calor %.1f frio %.1f visto %s último %s jogador %s policiais %s" % [G.police.stars, G.police.heat, G.police.cool, G.police.seen, G.police.last_pos.round(), pl.global_position.round(), G.pop.active.filter(func(n: Npc) -> bool: return n.role == Npc.R.COP).map(func(n: Npc) -> int: return int(n.global_position.distance_to(pl.global_position)))])
 
 func t_m3() -> void:
 	await go(Vector3(156, 0.3, 731))
@@ -712,3 +855,102 @@ func t_toque() -> void:
 	G.set_ultra(false)
 	await wait(0.6)
 	await shot("leve")
+
+# ---------------------------------------------------------------- arquipélago
+func t_mundo() -> void: ## 15 cidades, rodovias contínuas, relevo e grafo
+	G.police.suspended = true
+	var comp := MapData.astar.get_id_path(0, 0)
+	var lost := []
+	for t: Dictionary in Terra.towns:
+		comp = MapData.astar.get_id_path(MapData.nearest_node(Vector2.ZERO), MapData.nearest_node(t.pos))
+		if comp.is_empty(): lost.append(t.nome)
+	ok(lost.is_empty(), "todas as cidades ligadas por rodovia à capital %s" % [lost])
+	var bad := 0
+	for k in Terra.seg_a.size():
+		var m := (Terra.seg_a[k] + Terra.seg_b[k]) * 0.5
+		if MapData.height(m.x, m.z) > m.y + 0.05: bad += 1
+	ok(bad == 0, "terreno nunca cobre o asfalto (%d de %d trechos)" % [bad, Terra.seg_a.size()])
+	for q in [0, 4, 8, 11]:
+		var t: Dictionary = Terra.towns[q]
+		await go(Vector3(t.pos.x + 10.5, 0.4, t.pos.y + 10.5))
+		await wait(1.0)
+		ok(pl.is_on_floor() and absf(pl.global_position.y) < 1.0, "%s: em pé na calçada (y %.2f)" % [t.nome, pl.global_position.y])
+		var ok_c := await until(func() -> bool: return G.traffic.cars.size() >= 4 and G.pop.count(Npc.R.CIV) >= 6, 25.0)
+		ok(ok_c, "%s: %d carros e %d pedestres" % [t.nome, G.traffic.cars.size(), G.pop.count(Npc.R.CIV)])
+
+func t_estrada() -> void: ## dirige da capital até outra cidade pela ponte e pela rodovia
+	G.police.suspended = true
+	G.traffic.enabled = false
+	G.traffic.clear_near(pl.global_position, 1e6)
+	await go(Vector3(700, 0.4, -606))
+	var v: Vehicle = G.traffic.take("zenite", Vector3(720, 0.3, -600), -PI * 0.5)
+	pl.enter_vehicle(v)
+	pl.set_physics_process(false)
+	var dst := Vector2(Terra.towns[3].pos)
+	var rt := MapData.route(Vector2(720, -600), dst)
+	var i := 0
+	var top := 0.0
+	var low := 1e9
+	var gap := 0
+	for f in 60 * 230:
+		var p := Vector2(v.global_position.x, v.global_position.z)
+		while i < rt.size() - 1 and (rt[i].distance_to(p) < 20.0 or (rt[i + 1] - rt[i]).dot(p - rt[i]) > 0.0): i += 1
+		if i >= rt.size() - 1: break
+		v.ai_drive(Vector3(rt[i].x, 0, rt[i].y), 34.0, 1.0 / 60.0)
+		pl.global_position = v.global_position
+		top = maxf(top, v.global_position.y)
+		var ry := MapData.road_y(p)
+		low = minf(low, v.global_position.y - ry)
+		if not G.world.is_loaded(v.global_position): gap += 1
+		immortal()
+		await get_tree().physics_frame
+	pl.set_physics_process(true)
+	var d := Vector2(v.global_position.x, v.global_position.z).distance_to(dst)
+	ok(d < 600.0, "chegou a %s pela rodovia (faltam %.0f m, ponto %d/%d, y %.1f)" % [Terra.towns[3].nome, d, i, rt.size(), v.global_position.y])
+	ok(low > -1.5, "sem buracos no asfalto (mínimo %.2f m)" % low)
+	ok(gap == 0, "chunks sempre carregados à frente (%d quadros sem chão)" % gap)
+	ok(top > 6.0, "ponte sobe a %.1f m" % top)
+
+func _view(n: String, p: Vector3, look: Vector3, h := 17.2) -> void:
+	G.main.sky.hour = h
+	G.traffic.enabled = true
+	pl.place(p)
+	G.main.world.focus = p
+	G.main.world.force_load(p)
+	pl.visible = false
+	var c := Camera3D.new()
+	c.far = 14000.0
+	c.fov = 68.0
+	add_child(c)
+	c.look_at_from_position(p, look)
+	G.cam = c
+	c.make_current()
+	G.hud.visible = false
+	pl.process_mode = PROCESS_MODE_DISABLED
+	await until(func() -> bool: return G.main.world.all_loaded() and G.main.world.far_task < 0 and G.main.world.far_at.distance_to(Vector2(p.x, p.z)) < 160.0, 30.0)
+	await wait(1.5)
+	await shot(n)
+	G.cam = pl.cam
+	c.queue_free()
+
+func t_v1() -> void:
+	await _view("ponte", Vector3(1090, 16, -640), Vector3(1700, 14, -590))
+	await _view("vulcao", Vector3(1400, 230, -1900), Vector3(1100, 330, -4400), 16.0)
+	await _view("aereo", Vector3(-1500, 420, 2300), Vector3(200, 0, 0), 16.5)
+func t_v2() -> void:
+	var t: Dictionary = Terra.towns[0]
+	await _view("serrano", Vector3(t.pos.x - 200, 60, t.pos.y + 700), Vector3(t.pos.x, 15, t.pos.y), 17.0)
+	await _view("aeroporto", Vector3(-3200, 40, 560), Vector3(-3300, 0, 200), 15.0)
+	await _view("noite", Vector3(t.pos.x + 9, 5, t.pos.y + 100), Vector3(t.pos.x, 6, t.pos.y), 21.5)
+func _road_view(n: String, id: int, h: float) -> void:
+	var a := Terra.seg_a[id]
+	var b := Terra.seg_b[id]
+	await _view(n, a + Vector3(0, 4.0, 0) - (b - a) * 0.3 + (b - a).cross(Vector3.UP).normalized() * 3.0, b + (b - a) * 3.0 + Vector3(0, 2, 0), h)
+func t_v3() -> void:
+	var want := {3: "mata", 6: "lavoura", 5: "sertao"}
+	for id in range(100, Terra.seg_a.size(), 7):
+		var m := Terra.seg_a[id]
+		var b := Terra.biome(m.x, m.z)
+		if want.has(b) and not Terra.seg_bridge[id] and Terra.biome(m.x + 60, m.z + 60) == b and Terra.biome(m.x - 60, m.z - 60) == b:
+			await _road_view("bio_" + want[b], id, 15.5)
+			want.erase(b)

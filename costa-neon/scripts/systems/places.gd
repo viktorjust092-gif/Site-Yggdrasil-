@@ -3,7 +3,7 @@ extends Node3D
 ## Economia do mapa: lojas de roupas, armas, concessionárias, oficinas e casas próprias com garagem.
 
 ## tipo, id, nome, nó da malha, braço (dx,dz), preço
-const LIST := [
+static var LIST := [
 	["roupa", "r1", "Maré Moda", Vector2i(1, 0), Vector2i(1, 0), 0],
 	["roupa", "r2", "Flamingo Fashion", Vector2i(7, 1), Vector2i(0, 1), 0],
 	["roupa", "r3", "Brechó Tucano", Vector2i(-4, 2), Vector2i(1, 0), 0],
@@ -32,7 +32,30 @@ var road := {}         ## id -> [pos, yaw] vaga em frente
 var signs := {}
 var marks := {}
 
+## cada cidade do arquipélago ganha armas, roupas, veículos, oficina e uma casa perto do centro
+static func _town_shops() -> void:
+	if LIST.size() > 18: return
+	var names := {"arma": "Armas %s", "roupa": "Moda %s", "carro": "Autos %s", "oficina": "Oficina %s", "casa": "Casa em %s"}
+	for q in Terra.towns.size():
+		var t: Dictionary = Terra.towns[q]
+		var used := {}
+		var todo: Array = names.keys()
+		for ring in range(0, t.r + 1):
+			for a in range(-ring, ring + 1):
+				for b in range(-ring, ring + 1):
+					if todo.is_empty() or maxi(absi(a), absi(b)) != ring: continue
+					var n := Vector2i(t.i + a, t.j + b)
+					if used.has(n) or Terra.tcell.get(n, -1) != q or not MapData.node_ok(n.x, n.y): continue
+					for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+						var e := n + d
+						if Terra.tcell.get(e, -1) != q or not MapData.node_ok(e.x, e.y) or used.has(e): continue
+						var k: String = todo.pop_front()
+						used[n] = true
+						LIST.append([k, "%s_t%d" % [k, q], names[k] % t.nome, n, d, (14000 + int(t.r) * 9000) if k == "casa" else 0])
+						break
+
 func _ready() -> void:
+	_town_shops()
 	for p: Array in LIST:
 		var c := Vector2(p[3]) * MapData.CH
 		var d := Vector2(p[4])
@@ -100,26 +123,52 @@ func home_spawn() -> Vector3:
 func _it(nome: String, preco: int, desc: String, act: Callable, preview: Variant = null, tag := "") -> Dictionary:
 	return {nome = nome, preco = preco, desc = desc, act = act, preview = preview, tag = tag}
 
+func _gun_desc(d: Dictionary) -> String:
+	if d.modo == "melee": return "Dano %d  •  alcance %.1f m%s" % [d.dmg, d.range, "  •  rebate balas e corta tudo no arco. RECARGA troca a cor" if d.fl.has("luz") else ("  •  corta em arco" if d.fl.has("corte") else "")]
+	var per: float = d.dmg * d.pellets
+	return "Dano %d  •  %d tiros/min  •  pente %d  •  %d m%s%s" % [per, int(60.0 / d.rate), d.mag, d.range, "  •  luneta" if d.has("zoom") else "", "  •  explode" if d.modo == "foguete" else ""]
+
 func _guns(e: Array) -> void:
 	var w: Weapons = G.player.weapons
 	var pages := {}
 	var a := []
-	for i in range(1, 5):
+	for i in Weapons.DB.size():
 		var d: Dictionary = Weapons.DB[i]
-		if w.has(i): a.append(_it("Munição: " + d.nome, [0, 60, 120, 140, 180][i], "+%d balas  •  reserva %d / %d" % [d.mag * 3, w.res[i], d.max], func() -> bool:
+		if d.mag == 0 or d.max >= 9999 or not w.has(i): continue
+		a.append(_it("Munição: " + d.nome, maxi(40, int(d.preco * 0.012) + 40), "+%d balas  •  reserva %d / %d" % [d.mag * 3, w.res[i], d.max], func() -> bool:
 			if w.res[i] >= d.max: G.hint.emit("Reserva cheia"); return false
-			w.res[i] = mini(w.res[i] + d.mag * 3, d.max); w.changed.emit(); return true))
-	pages["Munição"] = a
+			w.res[i] = mini(w.res[i] + d.mag * 3, d.max); w.changed.emit(); return true, {gun = i}))
 	var b := []
-	if not w.has(4): b.append(_it("Fuzil Tormenta", 9500, "Automático, 34 de dano, 170 m de alcance", func() -> bool: G.owned.fuzil = true; w.select(4); return true))
 	var lv: int = G.owned.get("dano", 0)
-	if lv < 3: b.append(_it("Projéteis reforçados %d/3" % (lv + 1), 6000 * (lv + 1), "+20% de dano em todas as armas", func() -> bool: G.owned.dano = lv + 1; return true))
 	b.append(_it("Colete balístico", 450, "Absorve 75% do dano recebido", func() -> bool:
 		if G.player.armor >= 100.0: G.hint.emit("Colete já está inteiro"); return false
 		G.player.armor = 100.0; return true))
 	b.append(_it("Kit médico", 120, "Recupera toda a vida", func() -> bool: G.player.hp = 100.0; return true))
+	if lv < 3: b.append(_it("Projéteis reforçados %d/3" % (lv + 1), 6000 * (lv + 1), "+20% de dano em todas as armas", func() -> bool: G.owned.dano = lv + 1; return true))
+	pages["Munição"] = a
 	pages["Armas e proteção"] = b
+	for s in Weapons.SLOTS.size():
+		var l := []
+		for i in Weapons.DB.size():
+			var d: Dictionary = Weapons.DB[i]
+			if d.slot != s or i in [0, 5]: continue
+			if w.has(i): l.append(_it(d.nome, 0, _gun_desc(d), func() -> bool: w.select(i); return true, {gun = i}, "SUA"))
+			else: l.append(_it(d.nome, d.preco, _gun_desc(d), func() -> bool:
+				w.own(i); w.clip[i] = d.mag; w.res[i] = 9999 if d.max >= 9999 else mini(d.mag * 3, d.max); w.select(i); return true, {gun = i}))
+		pages[Weapons.SLOTS[s]] = l
 	G.menu.open_shop(e[2], pages, _guns.bind(e))
+
+## inventário do jogador: escolher qualquer arma que já tem
+func arsenal() -> void:
+	var w: Weapons = G.player.weapons
+	var pages := {}
+	for s in Weapons.SLOTS.size():
+		var l := []
+		for i in Weapons.DB.size():
+			var d: Dictionary = Weapons.DB[i]
+			if d.slot == s and w.has(i): l.append(_it(d.nome, 0, _gun_desc(d), func() -> bool: w.select(i); G.menu.close(); return true, {gun = i}, ("%d / %s" % [w.clip[i], str(w.res[i]) if d.max < 9999 else "∞"]) if d.mag > 0 else "EM MÃOS" if w.cur == i else ""))
+		if not l.is_empty(): pages[Weapons.SLOTS[s]] = l
+	G.menu.open_shop("Seu arsenal", pages, Callable())
 
 func _dealer(e: Array) -> void:
 	var pages := {}
@@ -138,7 +187,7 @@ func _has_car(k: String) -> bool:
 
 func slots() -> int:
 	var n := 2
-	for h: String in SLOTS: if G.owned.has(h): n += SLOTS[h]
+	for e: Array in LIST: if e[0] == "casa" and G.owned.has(e[1]): n += SLOTS.get(e[1], 4)
 	return n
 
 func _buy_car(k: String, c: Color, e: Array) -> bool:
@@ -146,9 +195,29 @@ func _buy_car(k: String, c: Color, e: Array) -> bool:
 		G.hint.emit("Garagem cheia (%d vagas): compre uma casa ou venda um veículo" % slots())
 		return false
 	G.garage.append({id = k, cor = c})
-	if CarMesh.SPECS[k].has("boat"): G.say(CarMesh.SPECS[k].nome, "Entregue no píer da praia"); spawn_owned(G.garage[-1], Vector3(1118, -1.2, 40), -PI * 0.5)
+	if CarMesh.SPECS[k].has("air"): G.say(CarMesh.SPECS[k].nome, "Entregue no Aeroporto Internacional, a oeste da capital")
+	elif CarMesh.SPECS[k].has("boat"): G.say(CarMesh.SPECS[k].nome, "Entregue no píer da praia"); spawn_owned(G.garage[-1], Vector3(1118, -1.2, 40), -PI * 0.5)
 	else: spawn_owned(G.garage[-1], road[e[1]][0], road[e[1]][1])
 	return true
+
+## aeronaves e barcos próprios esperam no aeroporto e no píer
+func berths() -> void:
+	var na := 0
+	var nb := 0
+	var pp: Vector3 = G.player.global_position
+	for g: Dictionary in G.garage:
+		var s: Dictionary = CarMesh.SPECS[g.id]
+		var p := Vector3.INF
+		if s.has("air"):
+			p = Vector3(-3390.0 + na * 34.0, 0.3, 212.0)
+			na += 1
+		elif s.has("boat"):
+			p = Vector3(1118, -1.2, 40 + nb * 14.0)
+			nb += 1
+		if p == Vector3.INF or p.distance_to(pp) > 260.0 or not G.world.is_loaded(p): continue
+		var has := false
+		for v: Vehicle in G.traffic.all(): if v.get_meta("owned", false) and v.get_meta("gid", {}) == g: has = true
+		if not has: spawn_owned(g, p, PI if s.has("air") else -PI * 0.5)
 
 func spawn_owned(g: Dictionary, p: Vector3, yaw: float) -> Vehicle:
 	for v: Vehicle in G.traffic.all():
@@ -208,7 +277,7 @@ func _house(e: Array) -> void:
 		G.spawn_home = e[1]
 		refresh()
 		Sfx.ui("win")
-		G.say("CASA PRÓPRIA!", "%s  •  +%d vagas de garagem" % [e[2], SLOTS[e[1]]])
+		G.say("CASA PRÓPRIA!", "%s  •  +%d vagas de garagem" % [e[2], SLOTS.get(e[1], 4)])
 		G.save_game()
 		return
 	G.spawn_home = e[1]
@@ -222,7 +291,7 @@ func _house(e: Array) -> void:
 	var a := []
 	for g: Dictionary in G.garage:
 		var s: Dictionary = CarMesh.SPECS[g.id]
-		if s.has("boat"): continue
+		if s.has("boat") or s.has("air"): continue
 		a.append(_it(s.nome, 0, "Tirar da garagem", func() -> bool: spawn_owned(g, road[e[1]][0], road[e[1]][1]); return true, {car = g.id, cor = g.cor}))
 	pages["Garagem %d/%d" % [G.garage.size(), slots()]] = a
 	var b := []

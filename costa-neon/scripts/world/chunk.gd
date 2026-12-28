@@ -7,6 +7,7 @@ var stage := 0
 var key: Vector2i
 var tris := 0
 var parked: Array = []
+var has_ground := false
 
 func setup(d: ChunkData) -> void:
 	data = d
@@ -16,7 +17,9 @@ func setup(d: ChunkData) -> void:
 func step() -> bool:
 	match stage:
 		0: _collision()
-		1: _surface(data.ground, Mats.m.ground, false)
+		1:
+			has_ground = data.ground != null and not data.ground.ix.is_empty()
+			_surface(data.ground, Mats.m.ground, false)
 		2: _surface(data.road, Mats.m.road, false)
 		3:
 			_mm("box", data.boxes, 20, 0.0, 0.0, true)
@@ -28,6 +31,10 @@ func step() -> bool:
 					"palm", "tree":
 						_mm(k, b, 16, 0.0, 95.0, true)
 						_mm(k + "_lo", b, 16, 95.0, 430.0, false)
+					"ftree", "pine":
+						_mm("tree" if k == "ftree" else k, b, 16, 0.0, 30.0, true)
+						_mm("tree_lo" if k == "ftree" else "pine_lo", b, 16, 30.0, 520.0, false)
+					"grass", "hay", "fence": _mm(k, b, 16, 0.0, 80.0, false)
 					"lamp": _mm(k, b, 16, 0.0, 230.0, false)
 					"signal", "roof": _mm(k, b, 16, 0.0, 420.0 if k == "roof" else 220.0, k == "roof")
 					_: _mm(k, b, 16, 0.0, 110.0, false)
@@ -95,6 +102,7 @@ func _collision() -> void:
 			sh.size = s
 			cs.shape = sh
 		cs.position = c[0]
-		cs.rotation.y = c[2]
+		if c[2] is Basis: cs.basis = c[2]
+		else: cs.rotation.y = c[2]
 		body.add_child(cs)
 	add_child(body)

@@ -2,8 +2,8 @@ class_name Catalog
 ## Catálogo de veículos: cada linha é um modelo com dimensões, desempenho e preço próprios.
 ## fam | id | nome | comprimento | largura | altura | massa | aceleração | vel. máx (m/s) | aderência | preço | extras
 
-const FAM_NAMES := {"sport": "Superesportivos", "coupe": "Muscle e cupês", "sedan": "Sedãs", "hatch": "Compactos", "wagon": "Peruas", "suv": "SUVs e jipes", "pickup": "Picapes", "van": "Furgões", "truck": "Caminhões", "bus": "Ônibus", "moto": "Motos", "boat": "Barcos", "police": "Polícia"}
-const ORDER: Array[String] = ["sport", "coupe", "sedan", "hatch", "wagon", "suv", "pickup", "van", "truck", "bus", "moto", "boat"]
+const FAM_NAMES := {"sport": "Superesportivos", "coupe": "Muscle e cupês", "sedan": "Sedãs", "hatch": "Compactos", "wagon": "Peruas", "suv": "SUVs e jipes", "pickup": "Picapes", "van": "Furgões", "truck": "Caminhões", "bus": "Ônibus", "moto": "Motos", "boat": "Barcos", "air": "Aeronaves", "police": "Polícia"}
+const ORDER: Array[String] = ["sport", "coupe", "sedan", "hatch", "wagon", "suv", "pickup", "van", "truck", "bus", "moto", "boat", "air"]
 
 const T := """
 sport|esportivo|Vésper Spyder|4.35|1.92|1.18|1250|11.5|62|1.45|48000|open
@@ -99,6 +99,15 @@ boat|jet|Jet Pirata|3.2|1.2|1.1|380|13.0|34|1|14500|jet
 boat|iate|Iate Miragem|13.5|3.8|3.4|6500|5.6|24|1|420000|cabin
 boat|pesca|Traineira Santa Rita|9.0|3.0|2.8|4200|4.6|15|1|36000|cabin
 boat|catarina|Ofensiva Offshore|10.2|2.6|1.5|2400|13.5|44|1|155000|
+air|helico|Beija-Flor 300|9.0|1.9|2.9|1400|9.0|58|1|210000|heli
+air|helivip|Gavião VIP|11.2|2.2|3.3|2600|8.6|68|1|480000|heli
+air|helico_pm|Falcão da Polícia|9.6|2.0|3.0|1700|10.0|66|1|650000|heli armed
+air|cessna|Andorinha 172|8.2|1.3|2.7|1100|9.0|62|1|160000|plane
+air|acrobata|Libélula Acrobática|6.6|1.1|2.2|750|14.0|84|1|240000|plane stripes
+air|jatinho|Fragata Bimotor|11.5|1.7|3.4|3200|10.0|88|1|520000|plane twin
+air|jato|Cometa Executivo|15.0|2.0|4.4|6500|13.0|125|1|1400000|plane jet
+air|cargueiro|Baleia Cargueira|21.0|3.4|6.4|18000|8.0|82|1|2100000|plane twin
+air|caca|Caça Carcará|14.0|1.8|3.9|7800|24.0|170|1|3500000|plane jet armed
 police|viatura|Interceptor|4.80|1.94|1.48|1650|10.4|54|1.42|0|
 police|viatura_suv|Interceptor SUV|5.00|2.04|1.82|2150|9.8|50|1.36|0|
 police|blindado_pm|Blindado Tático|5.60|2.20|2.30|4200|7.8|42|1.25|0|
@@ -130,7 +139,10 @@ static func build() -> Dictionary:
 		if fam == "police":
 			g = {"viatura": "sedan", "viatura_suv": "suv", "blindado_pm": "van"}[q[1]]
 			s.police = true
-		if fam == "boat":
+		if fam == "air":
+			s.air = true; s.r = 0.3; s.zf = -l * 0.2; s.zr = l * 0.1; s.belt = h * 0.62; s.nose = 0.9
+			for k in fl: s[k] = true
+		elif fam == "boat":
 			s.boat = true; s.r = 0.3; s.zf = -l * 0.28; s.zr = l * 0.28; s.belt = 1.0
 			if "jet" in fl: s.belt = 0.7
 		elif fam == "moto":

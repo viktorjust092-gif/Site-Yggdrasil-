@@ -26,6 +26,7 @@ var flat_city := false
 var node := false
 var parking: Array = []              ## [pos, yaw]
 var buildings_only := false
+var hw_near := false
 
 func _init(x: int, z: int) -> void:
 	cx = x
@@ -35,6 +36,23 @@ func _init(x: int, z: int) -> void:
 
 func build() -> ChunkData:
 	node = MapData.node_ok(cx, cz)
+	hw_near = Terra.near.has(Vector2i(cx, cz))
+	if not MapData.in_cap(o):
+		flat_city = node
+		if node: _lots()
+		if buildings_only:
+			if Terra.AIR.grow(60.0).has_point(o):
+				road = MB.new()
+				Wild._airport(self)
+			return self
+		ground = MB.new()
+		road = MB.new()
+		if node:
+			_slabs()
+			_roads()
+		else: Wild.build(self)
+		if hw_near: Wild.highway(self)
+		return self
 	var smax := -1e9
 	var smin := 1e9
 	for a: float in [-60.0, 0.0, 60.0]:
@@ -54,6 +72,7 @@ func build() -> ChunkData:
 	if smax > -40.0 and smin < 40.0: _ring_road()
 	if hd < MapData.HILL_R + 60.0: _hill_props()
 	if smax > 14.0 and smin < 120.0: _beach_props()
+	if hw_near: Wild.highway(self)
 	return self
 
 # ---------------------------------------------------------------- buffers
@@ -87,10 +106,12 @@ func glow(k: String, p: Vector3, s: Vector3, c: Color) -> void:
 	_push16(glows, k, Transform3D(Basis.from_scale(s), p), c)
 
 func palm(p: Vector3, sc := 1.0) -> void:
+	if hw_near and Terra.road_at(Vector2(p.x, p.z)).x < 13.0: return
 	prop("palm", p, rng.randf() * TAU, sc * rng.randf_range(0.85, 1.25))
 	cols.append([p + Vector3(0, 1.5, 0), Vector3(0.5, 3, 0.5), 0.0, 1])
 
 func tree(p: Vector3, sc := 1.0) -> void:
+	if hw_near and Terra.road_at(Vector2(p.x, p.z)).x < 13.0: return
 	prop("tree", p, rng.randf() * TAU, sc * rng.randf_range(0.8, 1.35))
 	cols.append([p + Vector3(0, 1.5, 0), Vector3(0.5, 3, 0.5), 0.0, 1])
 
@@ -499,7 +520,7 @@ func _lamp(p: Vector2, to_road: Vector2, y := 0.0) -> void:
 	prop("lamp", pos, yaw)
 	var h := pos + Vector3(to_road.x * 2.4, 7.3, to_road.y * 2.4)
 	glow("beam", h, Vector3(3.3, 7.2, 3.3), Color(1.0, 0.72, 0.38, 0.20))
-	glow("pool", Vector3(h.x, 0.05, h.z), Vector3(15, 1, 15), Color(1.0, 0.62, 0.28, 0.42))
+	glow("pool", Vector3(h.x, y + 0.05, h.z), Vector3(15, 1, 15), Color(1.0, 0.62, 0.28, 0.42))
 	glow("halo", h, Vector3.ONE * 2.6, Color(1.0, 0.74, 0.42, 0.7))
 
 func _arm_props(d: Vector2, ln: float, arm: int) -> void:
@@ -606,5 +627,6 @@ func _beach_props() -> void:
 		var y := MapData.height(p.x, p.y) - 0.08
 		var r := rng.randf()
 		if s < 34.0 and r < 0.5: palm(Vector3(p.x, y, p.y), 1.05)
+		elif hw_near and Terra.road_at(p).x < 13.0: continue
 		elif r < 0.78 and bw > 60.0: prop("umbrella", Vector3(p.x, y, p.y), rng.randf() * TAU)
 		elif r > 0.93: prop("rock", Vector3(p.x, y, p.y), rng.randf() * TAU, rng.randf_range(0.5, 1.4))

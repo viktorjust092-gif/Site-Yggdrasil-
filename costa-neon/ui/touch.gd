@@ -11,6 +11,7 @@ var look_id := -1
 var held := {}                 ## índice do toque -> id do botão
 var latched := {}              ## botões que alternam (mirar, correr, agachar)
 var _car := false
+var _air := false
 var _gas := 0.0
 
 # id: [ação, rótulo, offset do canto inferior direito, raio, alterna?, também olha?]
@@ -18,7 +19,12 @@ const FOOT := {
 	fire = ["fire", "TIRO", Vector2(-120, -150), 58.0, false, true], aim = ["aim", "MIRA", Vector2(-245, -95), 42.0, true, false],
 	jump = ["jump", "PULO", Vector2(-70, -270), 42.0, false, false], sprint = ["sprint", "CORRER", Vector2(-355, -62), 40.0, true, false],
 	crouch = ["crouch", "AGACHAR", Vector2(-240, -200), 36.0, true, false], reload = ["reload", "RECARGA", Vector2(-170, -285), 36.0, false, false],
-	use = ["interact", "AÇÃO", Vector2(-330, -165), 44.0, false, false], next = ["weapon_next", "ARMA", Vector2(-270, -300), 34.0, false, false]}
+	use = ["interact", "AÇÃO", Vector2(-330, -165), 44.0, false, false], next = ["weapon_next", "ARMA", Vector2(-270, -300), 34.0, false, false],
+	bag = ["arsenal", "ARSENAL", Vector2(-355, -262), 34.0, false, false]}
+const AIR := {
+	hand = ["handbrake", "SOBE", Vector2(-85, -205), 56.0, false, false], down = ["crouch", "DESCE", Vector2(-85, -80), 48.0, false, false],
+	fire = ["fire", "TIRO", Vector2(-205, -135), 44.0, false, true], use = ["interact", "SAIR", Vector2(-80, -330), 40.0, false, false],
+	radio = ["radio", "RÁDIO", Vector2(-205, -240), 32.0, false, false]}
 const CAR := {
 	gas = ["", "ACELERA", Vector2(-85, -150), 62.0, false, false], brake = ["", "FREIO", Vector2(-220, -90), 50.0, false, false],
 	hand = ["handbrake", "DERRAPA", Vector2(-215, -210), 42.0, false, false], use = ["interact", "SAIR", Vector2(-80, -290), 40.0, false, false],
@@ -45,7 +51,7 @@ func refresh() -> void:
 
 func drive_axis() -> float: return _gas
 
-func _btns() -> Dictionary: return CAR if _car else FOOT
+func _btns() -> Dictionary: return (AIR if _air else CAR) if _car else FOOT
 
 func release_all() -> void:
 	for id: int in held.keys(): _up(id)
@@ -95,7 +101,7 @@ func _up(id: int) -> void:
 		if held.values().has("gas"): _gas = 1.0
 		elif held.values().has("brake"): _gas = -1.0
 		return
-	var b: Array = CAR.get(k, FOOT.get(k)) if _car else FOOT.get(k, CAR.get(k))
+	var b: Array = _btns().get(k, FOOT.get(k, CAR.get(k, AIR.get(k))))
 	if not b[4] and b[0] != "weapon_next": Input.action_release(b[0])
 
 func _input(e: InputEvent) -> void:
@@ -128,6 +134,7 @@ func _process(_dt: float) -> void:
 	if c != _car:
 		release_all()
 		_car = c
+		_air = c and G.player.vehicle.is_air
 	# correr automático quando o joystick passa do limite
 	paint.queue_redraw()
 
