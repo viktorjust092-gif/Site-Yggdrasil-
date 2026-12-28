@@ -292,7 +292,9 @@ func _far_gen(c: Vector2) -> void:
 				var k := j * w + i
 				var nn := Vector3(hs[j * w + maxi(i - 1, 0)] - hs[j * w + mini(i + 1, w - 1)], 2.0 * cell, hs[maxi(j - 1, 0) * w + i] - hs[mini(j + 1, w - 1) * w + i]).normalized()
 				b.col = Color(1.0 if not MapData.in_cap(p) and Terra.town_at(p) >= 0 else 0.0, 0, 0)
-				b.vert(Vector3(p.x, hs[k] - 0.5 - l * 2.0, p.y), nn)
+				# em vales e cristas a malha grossa passaria por cima da fina: rebaixa conforme a curvatura
+				var av := (hs[j * w + maxi(i - 1, 0)] + hs[j * w + mini(i + 1, w - 1)] + hs[maxi(j - 1, 0) * w + i] + hs[mini(j + 1, w - 1) * w + i]) * 0.25
+				b.vert(Vector3(p.x, hs[k] - 0.5 - l * 2.0 - minf(absf(av - hs[k]) * 0.9, 14.0), p.y), nn)
 		for j in w - 1:
 			for i in w - 1:
 				var r := Rect2(o + Vector2(i, j) * cell, Vector2(cell, cell))

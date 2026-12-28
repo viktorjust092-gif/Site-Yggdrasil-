@@ -466,10 +466,10 @@ func _camera(dt: float) -> void:
 	else:
 		tp = global_position + Vector3.UP * (1.05 if crouching else (1.45 if not swimming else 1.75))
 		if dead: tp = global_position + Vector3.UP * 0.8
-		ln = 1.75 if aiming else (4.6 if sprinting else 3.9)
-		side = 0.55 if aiming else 0.28
+		ln = 2.1 if aiming else (4.6 if sprinting else 3.9)
+		side = 0.82 if aiming else 0.32
 		fov = weapons.w().get("zoom", 50.0) if aiming else (74.0 if sprinting else 68.0)
-		if aiming: tp.y += 0.10
+		if aiming: tp.y += 0.24
 		rig.global_position = Vector3(lerpf(rig.global_position.x, tp.x, minf(dt * 24.0, 1.0)), lerpf(rig.global_position.y, tp.y, minf(dt * 14.0, 1.0)), lerpf(rig.global_position.z, tp.z, minf(dt * 24.0, 1.0)))
 		if rig.global_position.distance_to(tp) > 6.0: rig.global_position = tp
 	_kick = lerpf(_kick, 0.0, minf(dt * 9.0, 1.0))

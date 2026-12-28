@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_lambert, specular_disabled;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
 // Terreno distante em níveis de detalhe. Capital desenhada analiticamente; resto do mundo vem do mapa pré-calculado.
 // COLOR.r = urbano (cidades). Pedaços já cobertos por chunks reais são descartados pela máscara toroidal 32x32.
 #include "common.gdshaderinc"
@@ -39,6 +39,7 @@ void fragment() {
 		road = step(min(g.x, g.y), 7.0) * step(0.6, COLOR.r);
 		col = mix(col, vec3(0.085, 0.085, 0.095), road);
 	}
+	if (!FRONT_FACING) { NORMAL = -NORMAL; } // o avesso aparece em degraus entre níveis: mesma luz da frente
 	ALBEDO = col;
 	ROUGHNESS = 1.0;
 	EMISSION = vec3(1.0, 0.6, 0.28) * road * 0.16 * g_night + col * vec3(0.05, 0.06, 0.13) * g_night;

@@ -20,7 +20,11 @@ func _ready() -> void:
 	if map_tex == null:
 		var im := MapData.map_image()
 		map_tex = ImageTexture.create_from_image(im)
-		cap_tex = ImageTexture.create_from_image(im)
+		im.convert(Image.FORMAT_RGBA8)
+		var px := im.get_data()
+		var sea := px.decode_u32(0) & 0xFFFFFF # canto da imagem = mar aberto; vira transparente
+		for i in range(0, px.size(), 4): if px.decode_u32(i) & 0xFFFFFF == sea: px[i + 3] = 0
+		cap_tex = ImageTexture.create_from_image(Image.create_from_data(im.get_width(), im.get_height(), false, Image.FORMAT_RGBA8, px))
 	custom_minimum_size = Vector2(R, R) * 2.0
 	size = custom_minimum_size
 	mouse_filter = MOUSE_FILTER_IGNORE

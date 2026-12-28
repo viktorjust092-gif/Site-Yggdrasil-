@@ -69,7 +69,7 @@ static func build(id: String, crystal := Color.CYAN) -> ArrayMesh:
 			for k in 4: b.tube(Vector3(0, 0, 0.09 - k * 0.03), Vector3(0, 0, 0.078 - k * 0.03), 0.027, 0.027, 10)
 			b.col = COL.g
 			b.box(Vector3(0, 0.028, -0.07), Vector3(0.014, 0.014, 0.04))
-			b.col = crystal.lerp(Color.WHITE, 0.35)
+			b.col = crystal.lerp(Color.WHITE, 0.12)
 			b.u2 = Vector2(12.0, 0)
 			b.tube(Vector3(0, 0, -0.13), Vector3(0, 0, -1.12), 0.021, 0.019, 8)
 			b.ball(Vector3(0, 0, -1.12), Vector3.ONE * 0.019, 8, 4)

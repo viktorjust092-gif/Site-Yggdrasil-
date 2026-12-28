@@ -489,7 +489,7 @@ func _draw_map(m: Control) -> void:
 		if Rect2(Vector2.ZERO, m.size).grow(60).has_point(o): UI.text(m, o - Vector2(140, 0), t, s, c, HORIZONTAL_ALIGNMENT_CENTER, 280)
 	if _mz > 0.10:
 		for q: Array in [["Praia do Flamingo", 1060, -120], ["Centro Prisma", 60, -110], ["Porto Ferrugem", 0, 900], ["Jardim Tucano", -700, 260], ["Morro do Sussurro", -480, -480], ["Orla Flamingo", 800, 520], ["Parque das Garças", 480, -190], ["Farol", 905, -985]]: lab.call(Vector2(q[1], q[2]), q[0], 15, UI.WHITE)
-	else: lab.call(Vector2(0, -900), "Costa Neon (capital)", 20, UI.PINK)
+	else: lab.call(Vector2(0, -900), "Gangster City (capital)", 20, UI.PINK)
 	for t: Dictionary in Terra.towns: lab.call(t.pos - Vector2(0, t.r * 120.0 + 60.0), t.nome, 17 if _mz < 0.1 else 22, UI.WHITE)
 	lab.call(Terra.AIR.get_center() - Vector2(0, 320), "Aeroporto", 15, UI.CYAN)
 	lab.call(Wild.VULCAO, "Vulcão", 15, Color("ff9a5a"))

@@ -29,5 +29,5 @@ func _ready() -> void:
 		cam.look_at_from_position(q[0], q[1])
 		for k in 6: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png("/tmp/claude-0/s/646852828033/scratchpad/s/%s.png" % q[2])
+		get_viewport().get_texture().get_image().save_png(OS.get_user_data_dir() + "/%s.png" % q[2])
 	get_tree().quit()

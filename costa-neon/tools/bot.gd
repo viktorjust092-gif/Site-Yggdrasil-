@@ -954,3 +954,172 @@ func t_v3() -> void:
 		if want.has(b) and not Terra.seg_bridge[id] and Terra.biome(m.x + 60, m.z + 60) == b and Terra.biome(m.x - 60, m.z - 60) == b:
 			await _road_view("bio_" + want[b], id, 15.5)
 			want.erase(b)
+
+func _hold_gun(id: String, n: String, act := "aim", s := 0.25) -> void:
+	pl.weapons.own(Weapons.IX[id])
+	pl.weapons.select(Weapons.IX[id])
+	pl.weapons.res[Weapons.IX[id]] = 500
+	pl.pitch = -0.06
+	Input.action_press("aim")
+	await wait(0.6)
+	if act != "aim": Input.action_press(act)
+	await wait(s)
+	await shot(n)
+	Input.action_release(act)
+	Input.action_release("aim")
+
+func t_g1() -> void: ## capturas do arsenal: por trás e de lado
+	G.police.suspended = true
+	G.main.sky.hour = 19.6
+	await go(Vector3(966, 0.3, 262))
+	await _hold_gun("rifflaser", "g_laser", "fire", 0.2)
+	await _hold_gun("vector", "g_vector", "aim", 0.1)
+	pl.weapons.own(Weapons.IX.sabre)
+	pl.weapons.select(Weapons.IX.sabre)
+	await wait(0.4)
+	await shot("g_sabre")
+	var c := Camera3D.new()
+	c.fov = 45.0
+	add_child(c)
+	c.look_at_from_position(pl.global_position + Vector3(2.6, 1.5, -2.4), pl.global_position + Vector3(0, 1.1, 0))
+	c.make_current()
+	Input.action_press("fire")
+	await wait(0.12)
+	await shot("g_sabre2")
+	Input.action_release("fire")
+
+func t_g2() -> void:
+	G.police.suspended = true
+	G.main.sky.hour = 16.0
+	await go(Vector3(966, 0.3, 262))
+	for q: Array in [["parafal", "g_parafal", "aim", 0.1], ["chamas", "g_chamas", "fire", 0.5], ["awp", "g_awp", "aim", 0.6]]: await _hold_gun(q[0], q[1], q[2], q[3])
+
+func t_g3() -> void: ## armas e aeronaves na loja, mapa-múndi
+	G.police.suspended = true
+	G.money = 5000000
+	for i in Weapons.DB.size(): pl.weapons.own(i)
+	await go(Vector3(966, 0.3, 262))
+	for q: Array in [["Submetralhadoras", "loja_smg"], ["Energia", "loja_energia"]]:
+		G.menu._cat = q[0]
+		G.menu._title = "Seu arsenal"
+		G.places.arsenal()
+		await get_tree().create_timer(0.3, true).timeout
+		await shot(q[1])
+		G.menu.close()
+	G.menu.open_map(G.menu.close)
+	await shot("mapa_perto")
+	G.menu._mc = Vector2.ZERO
+	G.menu._mz = 0.03
+	G.hud.waypoint = Vector3(3480, 0, -7320)
+	G.menu._upd_taxi()
+	for m: Control in G.menu.page.find_children("*", "Control", true, false): m.queue_redraw()
+	await shot("mapa_mundo")
+
+func t_g4() -> void: ## aeronaves
+	G.police.suspended = true
+	G.main.sky.hour = 16.5
+	await go(Vector3(-3300, 0.5, 285))
+	G.traffic.clear_near(pl.global_position, 1e6)
+	pl.visible = false
+	var ks := Catalog.ids("air")
+	for i in ks.size(): G.traffic.take(ks[i], Vector3(-3330.0 + (i % 5) * 24.0, 0.3, 255.0 + (i / 5) * 32.0), PI * 0.8)
+	var c := Camera3D.new()
+	c.far = 14000.0
+	c.fov = 62.0
+	add_child(c)
+	c.look_at_from_position(Vector3(-3282, 14, 322), Vector3(-3282, 1, 262))
+	c.make_current()
+	await wait(1.0)
+	await shot("aviao_patio")
+	c.queue_free()
+	pl.visible = true
+	var v: Vehicle = G.traffic.take("helico", Vector3(-2300, 160, 300), -1.2)
+	pl.enter_vehicle(v)
+	v.spool = 1.0
+	Input.action_press("move_forward")
+	await wait(3.0)
+	await shot("aviao_heli")
+	Input.action_release("move_forward")
+
+func t_g5() -> void: ## bichos de perto
+	G.police.suspended = true
+	G.life.enabled = false
+	G.main.sky.hour = 16.5
+	await go(Vector3(-3300, 0.5, 620))
+	G.life.clear()
+	var ks := Animal.KINDS.keys()
+	pl.visible = false
+	var y := MapData.height(-3300, 640)
+	for i in ks.size():
+		var a: Animal = G.life.take(ks[i], Vector3(-3300 + (i - 3.5) * 2.4, 0, 640))
+		a.global_position.y = MapData.height(a.global_position.x, 640)
+		a.set_physics_process(false)
+		a.rotation.y = 0.9
+	G.life.process_mode = Node.PROCESS_MODE_DISABLED
+	var c := Camera3D.new()
+	c.fov = 55.0
+	add_child(c)
+	c.look_at_from_position(Vector3(-3300, y + 3.0, 627), Vector3(-3300, y + 0.7, 640))
+	c.make_current()
+	await wait(0.4)
+	await shot("bichos")
+	await _view("aeroporto", Vector3(-3250, 60, 760), Vector3(-3200, 0, 250), 17.0)
+
+func t_g6() -> void: ## vitrine com todas as malhas de arma
+	G.main.sky.hour = 12.0
+	await go(Vector3(966, 0.3, 262))
+	var root := Node3D.new()
+	add_child(root)
+	root.position = Vector3(0, 900, 0)
+	for i in range(1, Weapons.DB.size()):
+		var m := MeshInstance3D.new()
+		m.mesh = pl.weapons.meshes[i]
+		root.add_child(m)
+		var a := m.mesh.get_aabb()
+		var k := 0.92 / maxf(a.size.z, 0.35)
+		m.transform = Transform3D(Basis(Vector3.UP, -1.35).scaled(Vector3.ONE * k), Vector3(((i - 1) % 8 - 3.5) * 1.15, (2.5 - (i - 1) / 8) * 0.85, 0))
+		m.position -= m.basis * a.get_center()
+	pl.visible = false
+	var c := Camera3D.new()
+	c.fov = 50.0
+	add_child(c)
+	c.look_at_from_position(Vector3(0, 900, 6.6), Vector3(0, 900, 0))
+	c.make_current()
+	G.hud.visible = false
+	await wait(0.2)
+	await shot("armas")
+
+func t_g7() -> void:
+	G.police.suspended = true
+	G.hud.waypoint = Vector3(3480, 0, -7320)
+	G.money = 9000
+	G.menu.open_map(G.menu.close)
+	await shot("mapa_perto")
+	G.menu._mc = Vector2.ZERO
+	G.menu._mz = 0.03
+	G.menu._upd_taxi()
+	for m: Control in G.menu.page.find_children("*", "Control", true, false): m.queue_redraw()
+	await shot("mapa_mundo")
+
+func t_v5() -> void: await _view("vulcao", Vector3(1400, 230, -1900), Vector3(1100, 330, -4400), 16.0)
+
+func t_g8() -> void: ## controles de toque no helicóptero e modo Leve
+	G.police.suspended = true
+	G.set_opt("touch", true)
+	await go(Vector3(300, 0.5, 260))
+	var v: Vehicle = G.traffic.take("helico_pm", Vector3(420, 110, 700), 0.4)
+	pl.enter_vehicle(v)
+	v.spool = 1.0
+	Input.action_press("move_forward")
+	await wait(1.5)
+	await shot("toque_ar")
+	Input.action_release("move_forward")
+	pl.exit_vehicle(true)
+	await wait(1.6)
+	await tap("jump")
+	await wait(0.8)
+	G.set_ultra(false)
+	await wait(0.2)
+	await shot("paraquedas_leve")
+	G.set_ultra(true)
+	G.set_opt("touch", false)

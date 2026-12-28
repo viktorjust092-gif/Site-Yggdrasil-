@@ -67,7 +67,7 @@ static func _parse() -> Array[Dictionary]:
 		o.append(d)
 	return o
 
-const SABRE_CORES: Array[Color] = [Color("28b4ff"), Color("ff2030"), Color("35ff5a"), Color("b63cff"), Color("ffd030"), Color("ff4fc0")]
+const SABRE_CORES: Array[Color] = [Color("2a78ff"), Color("ff2030"), Color("35ff5a"), Color("b63cff"), Color("ffd030"), Color("ff4fc0")]
 const SABRE_NOMES: Array[String] = ["azul", "vermelho", "verde", "roxo", "dourado", "rosa"]
 
 var cur := 1
