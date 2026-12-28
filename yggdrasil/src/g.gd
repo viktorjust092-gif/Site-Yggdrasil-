@@ -10,7 +10,41 @@ const KS := [["Coração de Vidro",{"dano":.7,"vida":-.35}],["Raiz de Ferro",{"a
 func _ready() -> void:
 	randomize(); process_mode = Node.PROCESS_MODE_ALWAYS; _faz_arvore(); var f := FileAccess.open("user://opcoes.json", FileAccess.READ)
 	if f: var d = JSON.parse_string(f.get_as_text()); if d is Dictionary: for k in d: if op.has(k): op[k] = d[k]
-	if int(op.qual) < 0: op.qual = 1 if OS.has_feature("mobile") else 2
+	if int(op.qual) < 0: op.qual = 2 if not OS.has_feature("mobile") else 0 if int(OS.get_memory_info().get("physical", 0)) < 3500000000 else 1
+	_partida()
+## Partida segura: cada etapa grava seu nome antes de rodar. Se o jogo cair, a proxima abertura sabe onde foi e desliga so aquilo.
+var sem := {}; var quedas := []; var ult_queda := ""; var etapa_at := ""; var min_chao := false
+const ESCADA := [["reflexo","ar","brilho"],["sombra","luzes","particulas","filme","ceu"],["texturas","chao","solido","criatura","agua"]]
+func _partida() -> void:
+	var f := FileAccess.open("user://partida.json", FileAccess.READ)
+	if f:
+		var d = JSON.parse_string(f.get_as_text())
+		if d is Dictionary:
+			quedas = d.get("quedas", [])
+			if d.get("etapa", "") != "": ult_queda = d.etapa; quedas.append(d.etapa)
+	var n := 0
+	for q in quedas:
+		if q in ["mundo", "reino"]:
+			for x in ESCADA[mini(n, 2)]: sem[x] = 1
+			n += 1; op.qual = 0
+		else: sem[q] = 1
+	if sem.has("texturas"): for x in ["chao", "solido", "criatura", "agua"]: sem[x] = 1
+	min_chao = sem.has("chao"); etapa("")
+func etapa(n: String) -> void:
+	etapa_at = n; _grava_etapa(n)
+func _grava_etapa(n: String) -> void:
+	var f := FileAccess.open("user://partida.json", FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify({etapa = n, quedas = quedas})); f.close()
+func esquece_quedas() -> void: quedas = []; ult_queda = ""; etapa("")
+func _notification(w: int) -> void:
+	# sair do jogo pelo botao do celular nao conta como queda
+	if w == NOTIFICATION_APPLICATION_PAUSED: _grava_etapa("")
+	elif w == NOTIFICATION_APPLICATION_RESUMED: _grava_etapa(etapa_at)
+	elif w == NOTIFICATION_WM_CLOSE_REQUEST: etapa("")
+func sh(n: String) -> Shader:
+	var k := "criatura" if n == "contorno" else n; var a := n
+	if sem.has(k): a = "bicho_min" if k == "criatura" else "nada" if k == "agua" else k + "_min" if k in ["chao", "solido"] else n
+	return load("res://shader/%s.gdshader" % a)
 func grava_op() -> void: var f := FileAccess.open("user://opcoes.json", FileAccess.WRITE); if f: f.store_string(JSON.stringify(op))
 func _faz_arvore() -> void:
 	var tm := [["dano","d_fisico","critd"],["armad","vida","espinho"],["vel","esq","vatq"],["crit","critd","vatq"],["regen","vida","leech"],["esp","espreg","cdr"],["servo","area","d_alma"],["sorte","ouro","xp"]]; var r := Modelos.R(77); arvore.append({x = 0.0, y = 0.0, p = -1, k = "dano", v = .05, n = "Semente", g = 1})

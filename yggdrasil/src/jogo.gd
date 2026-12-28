@@ -80,6 +80,11 @@ func _ready() -> void:
 		var b = load("res://tools/bot.gd").new()
 		b.j = self
 		add_child(b)
+## so considera a etapa vencida depois de alguns segundos de imagem na tela
+func _estavel(n: String) -> void:
+	await get_tree().create_timer(4.0).timeout
+	if G.etapa_at == n:
+		G.etapa("")
 func aplica_op() -> void:
 	palco.qualidade(int(G.op.qual))
 	mundo.raio = 2 if estado == "titulo" or int(G.op.qual) > 1 else 1
@@ -118,7 +123,7 @@ func titulo() -> void:
 		heroi = MeshInstance3D.new()
 		add_child(heroi)
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shader/criatura.gdshader")
+	m.shader = G.sh("criatura")
 	m.set_shader_parameter("unico", true)
 	heroi.mesh = Jogador.faz_malha({c1 = 2, c2 = -1, eq = {arma = {t = "foice", r = 4}, capa = {r = 0, sd = 0}, elmo = {sd = 1, r = 0}}}, m)
 	heroi.material_override = m
@@ -130,9 +135,11 @@ func titulo() -> void:
 	palco.preto = 1
 	palco.preto_a = 0
 	Som.musica("titulo")
+	_estavel("mundo")
 	menus.abre("titulo")
 func carrega_em(p: Vector2, b: int) -> void:
 	ocup = true
+	G.etapa("reino")
 	palco.preto_a = 1
 	while palco.preto < .98:
 		await get_tree().process_frame
@@ -165,6 +172,7 @@ func carrega_em(p: Vector2, b: int) -> void:
 	palco.foco = jog.position
 	hud.carga = -1.0
 	palco.preto_a = 0
+	_estavel("reino")
 	ocup = false
 	terra = ""
 func comeca(nova: bool) -> void:
@@ -279,7 +287,7 @@ func _npc(q: Dictionary, b: int) -> void:
 	var a: Dictionary = Hist.A[b]
 	var m := MeshInstance3D.new()
 	var mt := ShaderMaterial.new()
-	mt.shader = load("res://shader/criatura.gdshader")
+	mt.shader = G.sh("criatura")
 	mt.set_shader_parameter("unico", true)
 	mt.set_shader_parameter("dados", Vector4(b * 2.0, 0, 0, 0))
 	var c: Color = a.npc[2]

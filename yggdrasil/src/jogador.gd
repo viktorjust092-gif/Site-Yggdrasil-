@@ -49,11 +49,11 @@ var ass := ""
 var passo := 0.0
 func _ready() -> void:
 	mat = ShaderMaterial.new()
-	mat.shader = load("res://shader/criatura.gdshader")
+	mat.shader = G.sh("criatura")
 	mat.set_shader_parameter("unico", true)
 	# contorno que atravessa penhascos e copas, para nunca perder o heroi de vista
 	contorno = ShaderMaterial.new()
-	contorno.shader = load("res://shader/contorno.gdshader")
+	contorno.shader = G.sh("contorno")
 	contorno.set_shader_parameter("unico", true)
 	malha = MeshInstance3D.new()
 	add_child(malha)

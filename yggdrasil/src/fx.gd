@@ -4,7 +4,7 @@ static var i: FX
 const NP := 2200; const NM := 90; const NC := 28
 var pm: MultiMesh; var mm: MultiMesh; var cm: MultiMesh; var ip := 0; var ic := 0; var marcas := []; var cortes := []; var luzes := []; var nums := []; var livres := []; var palco: Palco; var dens := 1.0
 func _no(n: int, sh: String, m: Mesh, cam := 1) -> MultiMesh:
-	var x := MultiMeshInstance3D.new(); x.multimesh = Mundo._mm(m); x.multimesh.instance_count = n; var t := ShaderMaterial.new(); t.shader = load("res://shader/%s.gdshader" % sh); x.material_override = t; x.layers = cam; x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; x.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); add_child(x)
+	var x := MultiMeshInstance3D.new(); x.multimesh = Mundo._mm(m); x.multimesh.instance_count = n; var t := ShaderMaterial.new(); t.shader = G.sh(sh); x.material_override = t; x.layers = cam; x.visible = sh != "part" or not G.sem.has("particulas"); x.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; x.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); add_child(x)
 	for k in n: x.multimesh.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3(0,-50,0)))
 	return x.multimesh
 func _ready() -> void:

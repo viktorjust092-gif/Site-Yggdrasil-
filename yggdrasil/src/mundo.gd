@@ -6,12 +6,14 @@ var mms := {}; var sujos := {}; var agua: MeshInstance3D; var centro := Vector2i
 var indices := PackedInt32Array(); var halos: MultiMeshInstance3D; var luzes := []
 signal bloco_novo(b: Dictionary)
 signal bloco_fora(b: Dictionary)
+## cor media de cada textura do chao, para o modo compativel
+const PAL: Array[Color] = [Color(0.29, 0.337, 0.184), Color(0.459, 0.294, 0.161), Color(0.318, 0.306, 0.306), Color(0.267, 0.259, 0.169), Color(0.459, 0.443, 0.435), Color(0.369, 0.349, 0.337), Color(0.796, 0.839, 0.902), Color(0.6, 0.467, 0.318), Color(0.302, 0.286, 0.29), Color(0.176, 0.329, 0.353), Color(0.278, 0.251, 0.294), Color(0.463, 0.2, 0.196), Color(0.667, 0.533, 0.259), Color(0.282, 0.243, 0.353), Color(0.459, 0.471, 0.435), Color(0.431, 0.42, 0.396)]
 const VARS := {"seca":3,"folha":3,"pinheiro":2,"salgueiro":2,"cogumelo":2,"cristal":2,"coral":2,"rocha":3,"pedra":3,"lapide":4,"cruz":2,"pilarq":2,"muro":3,"flor":3,"arbusto":2,"cranios":2,"velas":2,"espada":2,"estatua":2,"raiz":2,"grama":2,"basalto":2}
 func _init() -> void:
-	mt_chao = ShaderMaterial.new(); mt_chao.shader = load("res://shader/chao.gdshader"); mt_agua = ShaderMaterial.new(); mt_agua.shader = load("res://shader/agua.gdshader"); mt_sol = ShaderMaterial.new(); mt_sol.shader = load("res://shader/solido.gdshader")
+	mt_chao = ShaderMaterial.new(); mt_chao.shader = G.sh("chao"); mt_agua = ShaderMaterial.new(); mt_agua.shader = G.sh("agua"); mt_sol = ShaderMaterial.new(); mt_sol.shader = G.sh("solido")
 	for z in T: for x in T: var a := z * (T + 1) + x; indices.append_array([a, a + 1, a + T + 1, a + 1, a + T + 2, a + T + 1])
 	agua = MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(220, 220); agua.mesh = pm; agua.material_override = mt_agua; agua.layers = 2; agua.position.y = -.55; add_child(agua)
-	halos = MultiMeshInstance3D.new(); halos.multimesh = _mm(QuadMesh.new(), false); var hm := ShaderMaterial.new(); hm.shader = load("res://shader/halo.gdshader"); halos.material_override = hm; halos.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; halos.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); add_child(halos)
+	halos = MultiMeshInstance3D.new(); halos.multimesh = _mm(QuadMesh.new(), false); var hm := ShaderMaterial.new(); hm.shader = G.sh("halo"); halos.material_override = hm; halos.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; halos.custom_aabb = AABB(Vector3(-1e5,-10,-1e5), Vector3(2e5,60,2e5)); add_child(halos)
 static func _mm(m: Mesh, cu := true) -> MultiMesh: var x := MultiMesh.new(); x.transform_format = MultiMesh.TRANSFORM_3D; x.use_colors = true; x.use_custom_data = cu; x.mesh = m; return x
 func modelo(tp: String, v: int) -> MultiMeshInstance3D:
 	var k := tp + str(v)
@@ -51,7 +53,7 @@ func _remove(k: Vector2i) -> void:
 	var b: Dictionary = blocos[k]; for t in b.props: sujos[t] = true
 	bloco_fora.emit(b); b.no.queue_free(); blocos.erase(k); sujos["@luz"] = true
 func _poe(b: Dictionary) -> void:
-	var m := ArrayMesh.new(); var fm := 0; for i in 2: fm |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + i * 3)
+	var m := ArrayMesh.new(); var fm := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b.arr, [], {}, fm); b.erase("arr"); m.surface_set_material(0, mt_chao); var i := MeshInstance3D.new(); i.mesh = m; i.layers = 2; i.position = Vector3(b.k.x * T, 0, b.k.y * T); add_child(i); b.no = i; blocos[b.k] = b
 	for t in b.props: sujos[t] = true
 	sujos["@luz"] = true; bloco_novo.emit(b)
@@ -64,7 +66,7 @@ func _junta(q: int) -> void:
 		if buf.size() > 0: i.multimesh.instance_count = buf.size() / 20; i.multimesh.buffer = buf
 func _halos() -> void:
 	luzes.clear(); for b in blocos.values(): luzes.append_array(b.luz)
-	halos.visible = luzes.size() > 0; halos.multimesh.instance_count = luzes.size()
+	halos.visible = luzes.size() > 0 and not G.sem.has("particulas"); halos.multimesh.instance_count = luzes.size()
 	for i in luzes.size(): var l: Array = luzes[i]; halos.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * l[2]), l[0])); halos.multimesh.set_instance_color(i, l[1])
 func poe_luz(b: Dictionary, p: Vector3, c: Color, s: float) -> void: b.luz.append([p, c, s]); sujos["@luz"] = true
 static func objeto(props: Dictionary, obs: Array, luz: Array, tp: String, p: Vector3, g: float, e: float, tin: Color, v := -1, sel := 0.5, tomba := 0.0) -> void:
@@ -80,8 +82,7 @@ func _gera(k: Vector2i, qg: float) -> void:
 	var ox := float(k.x * T); var oz := float(k.y * T); var N := T + 3; var al := PackedFloat32Array(); al.resize(N * N); var dt := []; dt.resize(N * N); var bl := PackedByteArray(); bl.resize((T + 1) * (T + 1))
 	for z in N: for x in N: var p := Terra.ponto(ox + x - 1, oz + z - 1); al[z * N + x] = p.x; dt[z * N + x] = p
 	var me := Vector2(ox + 16, oz + 16); var fen := ox > Terra.FENDA; var cs := [Terra.cel_em(me)] if fen else Terra.cels(Terra.dobra(me)); var qm := Terra.dobra(me) if not fen else me; cs.sort_custom(func(a, b): return a.p.distance_squared_to(qm) < b.p.distance_squared_to(qm)); var pc: Dictionary = cs[0]; var uni: bool = cs.size() < 2 or cs[1].p.distance_to(qm) - cs[0].p.distance_to(qm) > 120.0; cs = cs.slice(0, 1 if uni else 4)
-	var V := PackedVector3Array(); var NO := PackedVector3Array(); var CU := []; var CO := PackedColorArray(); var U1 := PackedVector2Array(); var U2 := PackedVector2Array()
-	for i in 2: var c := PackedFloat32Array(); c.resize((T + 1) * (T + 1) * 4); CU.append(c)
+	var V := PackedVector3Array(); var NO := PackedVector3Array(); var WS := PackedFloat32Array(); var tt := PackedFloat32Array(); tt.resize(16); var CO := PackedColorArray(); var U1 := PackedVector2Array(); var U2 := PackedVector2Array()
 	var R := RandomNumberGenerator.new(); R.seed = hash(k) + 7
 	for z in T + 1: for x in T + 1:
 		var i := (z + 1) * N + x + 1; var h := al[i]; V.append(Vector3(x, h, z)); NO.append(Vector3(al[i - 1] - al[i + 1], 2.0, al[i - N] - al[i + N]).normalized()); var d: Vector4 = dt[i]; var w := PackedFloat32Array(); w.resize(16); var bs := [[pc, 1.0]]
@@ -95,10 +96,22 @@ func _gera(k: Vector2i, qg: float) -> void:
 			var B: Dictionary = MD.B[e[0].b]; var g: Array = B.g; var f: float = e[1]; var m2: float = clampf(mi + (e[0].mat - .5) * .8, 0, 1); w[g[0]] += f * (1 - m2) * (1 - es) * (1 - rk); w[g[1] if g[1] < 16 else 3] += f * m2 * (1 - es) * (1 - rk); w[g[2]] += f * es * (1 - rk); w[8 if e[0].b in [6, 11] else 13 if e[0].b == 8 else 4] += f * rk
 			if d.z > .2: w[3 if e[0].b != 6 else 8] += f * d.z * 1.5
 		var sm := 0.0; for j in 16: sm += w[j]
-		var o := (z * (T + 1) + x) * 4; for j in 8: CU[j >> 2][o + (j & 3)] = clampf(w[j] / sm, 0, 1)
-		CO.append(Color(w[8] / sm, w[9] / sm, w[10] / sm, w[11] / sm)); U1.append(Vector2(w[12], w[13]) / sm); U2.append(Vector2(w[14], w[15]) / sm)
+		for j in 16: w[j] /= sm; tt[j] += w[j]
+		WS.append_array(w)
 		bl[z * (T + 1) + x] = 1 if d.y > .30 or d.z > .55 else 0
-	var ar := []; ar.resize(Mesh.ARRAY_MAX); ar[Mesh.ARRAY_VERTEX] = V; ar[Mesh.ARRAY_NORMAL] = NO; ar[Mesh.ARRAY_INDEX] = indices; for i in 2: ar[Mesh.ARRAY_CUSTOM0 + i] = CU[i]
+	# so as 8 camadas mais usadas do bloco vao para a placa
+	var od := range(16); od.sort_custom(func(a, b): return tt[a] > tt[b]); var CU := PackedFloat32Array(); var u1 := Vector2(od[0] + od[4] * 32, od[1] + od[5] * 32); var u2 := Vector2(od[2] + od[6] * 32, od[3] + od[7] * 32)
+	for i in V.size():
+		var o := i * 16; var sm := 0.0; for j in 8: sm += WS[o + od[j]]
+		sm = maxf(sm, .0001)
+		if G.min_chao:
+			var c := Color(0, 0, 0); for j in 8: c += PAL[od[j]] * (WS[o + od[j]] / sm)
+			CU.append_array([0, 0, 0, 0]); CO.append(Color(c.r, c.g, c.b))
+		else:
+			for j in 4: CU.append(WS[o + od[j]] / sm)
+			CO.append(Color(WS[o + od[4]] / sm, WS[o + od[5]] / sm, WS[o + od[6]] / sm, WS[o + od[7]] / sm))
+		U1.append(u1); U2.append(u2)
+	var ar := []; ar.resize(Mesh.ARRAY_MAX); ar[Mesh.ARRAY_VERTEX] = V; ar[Mesh.ARRAY_NORMAL] = NO; ar[Mesh.ARRAY_INDEX] = indices; ar[Mesh.ARRAY_CUSTOM0] = CU
 	ar[Mesh.ARRAY_COLOR] = CO; ar[Mesh.ARRAY_TEX_UV] = U1; ar[Mesh.ARRAY_TEX_UV2] = U2
 	var B: Dictionary = MD.B[pc.b]; var pr := {}; var ob := []; var lz := []; var tot := 0.0; for a in B.arv.values(): tot += a
 	var hh := func(x: float, z: float) -> float: var i := (int(z) + 1) * N + int(x) + 1; return lerpf(lerpf(al[i], al[i + 1], fposmod(x, 1.0)), lerpf(al[i + N], al[i + N + 1], fposmod(x, 1.0)), fposmod(z, 1.0))

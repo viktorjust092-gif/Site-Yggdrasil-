@@ -71,7 +71,7 @@ func _ready() -> void:
 	add_child(im)
 func _mat(rig: int) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shader/criatura.gdshader")
+	m.shader = G.sh("criatura")
 	m.set_shader_parameter("rig", rig if rig != 0 else 9)
 	return m
 func modelo(tp: String) -> MultiMeshInstance3D:

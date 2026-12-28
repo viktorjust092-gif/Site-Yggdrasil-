@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera build/CinzasDeYggdrasil.apk. Requer: godot 4.5.1 + export templates, Java, apksigner.
+# Gera build/CinzasDeYggdrasil.apk. Requer: godot 4.5.2 + export templates, Java, apksigner.
 # A chave fica em ~/.cinzas (fora do repositorio). GUARDE-A: atualizacoes precisam da mesma chave.
 set -euo pipefail
 cd "$(dirname "$0")/.."

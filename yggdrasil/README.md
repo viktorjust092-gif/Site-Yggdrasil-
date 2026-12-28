@@ -1,6 +1,6 @@
 # Cinzas de Yggdrasil
 
-RPG de ação isométrico, sombrio e melancólico, feito em **Godot 4.5.1** (GDScript, renderizador Compatibility). Tudo é gerado por código: malhas, animações, texturas, sons e música.
+RPG de ação isométrico, sombrio e melancólico, feito em **Godot 4.5.2** (GDScript, renderizador Compatibility). Tudo é gerado por código: malhas, animações, texturas, sons e música.
 
 ## O jogo
 
@@ -31,7 +31,7 @@ RPG de ação isométrico, sombrio e melancólico, feito em **Godot 4.5.1** (GDS
 bash tools/build_apk.sh   # build/CinzasDeYggdrasil.apk
 ```
 
-Precisa de Godot 4.5.1 com export templates, Java e `apksigner`. A chave de assinatura é criada em `~/.cinzas`, fora do repositório. Guarde-a: sem a mesma chave o Android não aceita atualizar o jogo instalado.
+Precisa de Godot 4.5.2 com export templates, Java e `apksigner`. A chave de assinatura é criada em `~/.cinzas`, fora do repositório. Guarde-a: sem a mesma chave o Android não aceita atualizar o jogo instalado.
 
 ## Estrutura
 
@@ -39,3 +39,7 @@ Precisa de Godot 4.5.1 com export templates, Java e `apksigner`. A chave de assi
 - `data/`: classes, itens, reinos e história.
 - `shader/`: materiais, criaturas, ar, água, céu e cor.
 - `tools/`: geradores de textura e som, `chk.sh` (sintaxe) e `bot.gd` (joga sozinho e mede; veja as funções no arquivo). Exemplo: `godot --path . --fixed-fps 60 -- historia 2 0 1`.
+
+## Partida segura
+
+No celular, `src/partida.gd` prepara um efeito gráfico por vez e grava em `user://partida.json` em qual está. Se o driver do aparelho derrubar o jogo, a próxima abertura desliga só aquele efeito (`G.sem`) e mostra o nome dele. Em Opções dá para religar tudo. No PC, use `PARTIDA=1` para testar.

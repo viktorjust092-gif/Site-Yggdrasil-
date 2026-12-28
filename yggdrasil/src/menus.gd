@@ -69,7 +69,7 @@ func _ready() -> void:
 		cen.add_child(l)
 		l.look_at_from_position(Vector3.ZERO, d[0])
 	mat = ShaderMaterial.new()
-	mat.shader = load("res://shader/criatura.gdshader")
+	mat.shader = G.sh("criatura")
 	mat.set_shader_parameter("unico", true)
 	bon = MeshInstance3D.new()
 	cen.add_child(bon)
@@ -314,6 +314,8 @@ func _t_titulo() -> void:
 	b.add_theme_constant_override("shadow_outline_size", 22)
 	v.add_child(b)
 	v.add_child(lb("O sol parou no horizonte. Alguém precisa apagá-lo.", 21, Color(.82,.76,.70)))
+	if G.ult_queda != "":
+		v.add_child(lb("Modo compatível: o jogo havia parado em \"%s\"." % G.ult_queda, 16, CINZA))
 	var e := Control.new()
 	e.custom_minimum_size.y = 18
 	v.add_child(e)
@@ -881,6 +883,11 @@ func _t_opcoes() -> void:
 	op.call("Distância da câmera", "zoom", [15.0, 18.5, 23.0], ["Perto", "Normal", "Longe"])
 	op.call("Números de dano", "num", [true, false], ["Sim", "Não"])
 	op.call("Desmanchar ao coletar", "filtro", [0, 1, 2, 3], ["Nada", "Comuns", "Mágicos", "Raros"])
+	if not G.sem.is_empty():
+		l.add_child(lb("Alguns efeitos estão desligados porque o jogo fechou ao usá-los neste aparelho: %s." % ", ".join(G.sem.keys()), 17, CINZA, null, true))
+		l.add_child(bt("Religar tudo na próxima abertura", func(): G.esquece_quedas(); G.op.qual = 1; G.grava_op(); av = "Feche e abra o jogo para valer."; re(), 330))
+		if av != "" and j.estado != "jogo":
+			l.add_child(lb(av, 17, OURO))
 	if j.estado == "jogo":
 		var h := cx(false, 8)
 		l.add_child(h)
