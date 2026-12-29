@@ -39,7 +39,7 @@ func _ready() -> void:
 	world = World.new()
 	G.world = world
 	play_root.add_child(world)
-	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police], ["life", Life], ["lens", Lens], ["light_pool", LightPool], ["near", Near], ["field", Field]]:
+	for q: Array in [["fx", Fx], ["traffic", Traffic], ["pop", Population], ["police", Police], ["life", Life], ["lens", Lens], ["light_pool", LightPool], ["near", Near], ["field", Field], ["relva", Relva]]:
 		var n: Node = q[1].new()
 		n.name = q[0].capitalize()
 		G.set(q[0], n)
@@ -51,7 +51,7 @@ func _ready() -> void:
 	G.places = Places.new()
 	G.hud = Hud.new()
 	G.touch_ui = TouchUi.new()
-	for n: Node in [G.fx, player, G.traffic, G.pop, G.life, G.police, G.missions, G.places, G.secret_sys, Landmarks.new(), G.lens, G.light_pool, G.near, G.field]: play_root.add_child(n)
+	for n: Node in [G.fx, player, G.traffic, G.pop, G.life, G.police, G.missions, G.places, G.secret_sys, Landmarks.new(), G.lens, G.light_pool, G.near, G.field, G.relva]: play_root.add_child(n)
 	add_child(G.hud)
 	add_child(G.touch_ui)
 	G.touch_ui.process_mode = PROCESS_MODE_PAUSABLE

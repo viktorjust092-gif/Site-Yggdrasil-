@@ -559,6 +559,10 @@ func _camera(dt: float) -> void:
 	arm.position = Vector3(lerpf(arm.position.x, side, 1.0), 0, 0)
 	arm.spring_length = lerpf(arm.spring_length, ln, minf(dt * 9.0, 1.0)) if ln > 0.0 else 0.0
 	cam.fov = lerpf(cam.fov, fov, minf(dt * 8.0, 1.0))
+	# plano próximo o mais longe possível: a precisão de profundidade ao longe depende só dele
+	var alto := rig.global_position.y - MapData.height(rig.global_position.x, rig.global_position.z)
+	cam.near = 1.0 if vehicle and vehicle.is_air else (0.5 if alto > 90.0 else (0.25 if vehicle and cam_mode != 2 else 0.12))
+	cam.far = G.alcance()
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - dt * 1.7)
 		cam.h_offset = randf_range(-1, 1) * _shake * 0.22

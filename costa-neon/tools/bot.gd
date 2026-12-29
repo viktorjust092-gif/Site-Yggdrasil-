@@ -43,7 +43,7 @@ func until(f: Callable, s: float) -> bool:
 ## espera os chunks em tempo real: sem desenhar, os quadros passam rápido demais para as threads
 func loaded(ms := 15000) -> void:
 	var t := Time.get_ticks_msec()
-	while not (G.world.all_loaded() and G.world.horizonte.pronto()) and Time.get_ticks_msec() - t < ms: await get_tree().process_frame
+	while not (G.world.all_loaded() and G.world.horizonte.pronto() and G.relva.pronto()) and Time.get_ticks_msec() - t < ms: await get_tree().process_frame
 
 func hold(a: String, s: float) -> void:
 	Input.action_press(a)
@@ -66,7 +66,7 @@ func shot(n: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, n])
 	RenderingServer.render_loop_enabled = false
-	print("   foto %s  draws %d  prims %d  vram %.0f MB" % [n, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+	print("   foto %s  draws %d  prims %d  vram %.0f MB  capim %d" % [n, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, G.relva.tufos])
 
 func immortal() -> void:
 	pl.hp = 100.0
@@ -1457,6 +1457,25 @@ func t_ver() -> void:
 	G.hud.visible = true
 
 ## encerra no meio do carregamento: as threads em andamento não podem derrubar o programa
+## capim 3D: nasce no campo, no morro e no gramado; nunca no asfalto, na areia nem dentro das casas
+func t_relva() -> void:
+	for q: Array in [["campo", Vector2(1440, -1920), 400], ["morro da capital", Vector2(-330, -300), 300], ["mata", Vector2(-1920, 1560), 300], ["bairro com jardim", Vector2(-600, 360), 60]]:
+		var n := 0
+		var ruim := 0
+		var k := Vector2i((q[1] / 120.0).round())
+		var t := Time.get_ticks_usec()
+		var c := ChunkData.new(k.x, k.y).build()
+		var a := Time.get_ticks_usec() - t
+		t = Time.get_ticks_usec()
+		if not c.verde.is_empty():
+			for x in 6:
+				for z in 6:
+					var b := Relva.semear(Vector2i(k.x * 6 - 3 + x, k.y * 6 - 3 + z), c.verde)
+					n += b.size() / 16
+					for i in range(0, b.size(), 16):
+						if absf(b[i + 7] + 0.03 - MapData.height(b[i + 3], b[i + 11])) > 1.6: ruim += 1
+		ok(n > q[2] and ruim * 50 <= n, "capim em %s: %d tufos, %d fora do chão (chunk %d us, capim %d us)" % [q[0], n, ruim, a, Time.get_ticks_usec() - t])
+
 func t_sair() -> void:
 	await go(Vector3(300, 1, 300))
 	var alvo: Array = [Vector3(-8000, 1, 4000), Vector3(11000, 1, -5000), Vector3(3000, 1, 9000), Vector3(-13000, 41, -700)]

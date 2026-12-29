@@ -17,7 +17,7 @@ const PRESETS := {
 
 var ultra := true
 var opt := {reflections = true, glow = true, beams = true, shadows = 2, scale = 0.85, radius = 3, grade = true, probe = true, blur = true, detail = true, blur_k = 1.0,
-	dynamic_res = true, touch = false, show_fps = false, sens = 1.0, volume = 0.8, music = 0.6, vibrate = true, invert_y = false, day_minutes = 24.0, steer_mode = 0, steer_k = 1.0, assist = true}
+	vista = 2, dynamic_res = true, touch = false, show_fps = false, sens = 1.0, volume = 0.8, music = 0.6, vibrate = true, invert_y = false, day_minutes = 24.0, steer_mode = 0, steer_k = 1.0, assist = true}
 var state := S.MENU
 var money := 250
 var missions_done := {}
@@ -48,6 +48,7 @@ var life: Node
 var lens: Node
 var near: Node
 var field: Node
+var relva: Node
 var light_pool: Node
 var hud: Node
 var menu: Node
@@ -92,6 +93,9 @@ func pay(v: int) -> bool:
 	return true
 
 func say(title: String, sub := "") -> void: notice.emit(title, sub)
+
+## alcance da câmera em metros conforme a opção "Distância de visão"
+func alcance() -> float: return [5000.0, 16000.0, 52000.0][opt.vista]
 
 func set_ultra(v: bool) -> void:
 	ultra = v

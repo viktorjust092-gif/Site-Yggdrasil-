@@ -7,8 +7,9 @@ static var mesh := {}
 ## alcance em metros de cada peça
 const ALCANCE := {jan = 46.0, jan_folha = 52.0, jan_grade = 46.0, porta = 58.0, portao = 70.0, grade = 58.0, caixa = 85.0, solar = 70.0, antena = 58.0, ar = 58.0,
 	varal = 58.0, vaso = 42.0, luminaria = 58.0, toldo = 78.0, mesa = 58.0, fios = 78.0, pare = 78.0,
-	bench = 62.0, trash = 58.0, hydrant = 58.0, umbrella = 105.0, trafo = 85.0}
-const SOMBRA := ["toldo", "portao", "caixa", "mesa", "varal", "bench", "umbrella"]
+	bench = 62.0, trash = 58.0, hydrant = 58.0, umbrella = 105.0, trafo = 85.0,
+	orelhao = 70.0, ponto = 115.0, banca = 125.0, cacamba = 95.0, quiosque = 140.0, placa = 60.0, cone = 60.0}
+const SOMBRA := ["toldo", "portao", "caixa", "mesa", "varal", "bench", "umbrella", "ponto", "banca", "cacamba", "quiosque", "orelhao"]
 
 const TINTA := Vector2(0, 1)
 
@@ -40,6 +41,13 @@ static func init() -> void:
 			"hydrant": _hidrante(b)
 			"umbrella": _guarda_sol(b)
 			"trafo": _trafo(b)
+			"orelhao": _orelhao(b)
+			"ponto": _ponto(b)
+			"banca": _banca(b)
+			"cacamba": _cacamba(b)
+			"quiosque": _quiosque(b)
+			"placa": _placa(b)
+			"cone": _cone(b)
 		mesh[k] = b.commit(Mats.m.kit)
 
 ## caixa sem a face de trás (encostada na parede)
@@ -445,3 +453,197 @@ static func _trafo(b: MB) -> void:
 	b.box(Vector3(0.10, 6.40, 0), Vector3(0.24, 0.08, 0.30))
 	b.col = Color(0.42, 0.24, 0.16)
 	for z: float in [-0.13, 0.0, 0.13]: b.tube(Vector3(0.42, 7.15, z), Vector3(0.42, 7.42, z), 0.045, 0.03, 6)
+
+# ---------------------------------------------------------------- mobiliário de calçada (+Z aponta para a rua)
+## orelhão: cúpula de fibra com o telefone dentro
+static func _orelhao(b: MB) -> void:
+	b.col = MB.mat(Color(0.42, 0.43, 0.45), MB.CHAPA)
+	b.tube(Vector3(0, 0, -0.18), Vector3(0, 2.05, -0.18), 0.05, 0.045, 8)
+	b.u2 = TINTA
+	var fora: Array = []
+	var dentro: Array = []
+	for i in 9:
+		var t := i / 8.0
+		var r := sin(lerpf(0.12, 1.0, t) * PI * 0.5) * 0.50
+		var y := 2.22 - 0.98 * pow(t, 1.7)
+		var a := PackedVector3Array()
+		var c := PackedVector3Array()
+		for q in 13: # aberta na frente
+			var an := lerpf(-PI * 1.17, PI * 0.17, q / 12.0) if t > 0.25 else TAU * q / 12.0
+			a.append(Vector3(cos(an) * r, y, sin(an) * r * 1.08))
+			c.append(Vector3(cos(an) * (r - 0.02), y - 0.02, sin(an) * (r - 0.02) * 1.08))
+		fora.append(a)
+		dentro.append(c)
+	b.col = Color(0.95, 0.95, 0.95)
+	b.loft(fora, false, false)
+	var i0 := b.ix.size()
+	b.col = Color(0.62, 0.62, 0.62)
+	b.loft(dentro, false, false)
+	for q in range(i0, b.ix.size(), 3): # face de dentro
+		var t := b.ix[q]
+		b.ix[q] = b.ix[q + 1]
+		b.ix[q + 1] = t
+	b.u2 = Vector2.ZERO
+	b.col = Color(0.10, 0.11, 0.13)
+	b.box(Vector3(0, 1.48, -0.28), Vector3(0.24, 0.42, 0.16))
+	b.col = Color(0.72, 0.74, 0.76)
+	b.box(Vector3(0.03, 1.46, -0.195), Vector3(0.12, 0.16, 0.02))
+	b.col = Color(0.05, 0.05, 0.06)
+	b.tube(Vector3(-0.09, 1.36, -0.17), Vector3(-0.09, 1.60, -0.17), 0.026, 0.026, 6)
+	b.tube(Vector3(-0.09, 1.36, -0.17), Vector3(0.02, 1.14, -0.15), 0.008, 0.008, 4, false)
+
+## abrigo de ônibus com vidro, banco e painel aceso
+static func _ponto(b: MB) -> void:
+	b.col = MB.mat(Color(0.16, 0.18, 0.21), MB.CHAPA)
+	for x: float in [-1.95, 1.95]:
+		b.tube(Vector3(x, 0, -0.62), Vector3(x, 2.45, -0.62), 0.045, 0.045, 8)
+		b.tube(Vector3(x, 2.36, -0.62), Vector3(x, 2.50, 0.62), 0.035, 0.028, 6)
+	b.tube(Vector3(-1.95, 0.42, -0.62), Vector3(1.95, 0.42, -0.62), 0.028, 0.028, 6)
+	b.tube(Vector3(-1.95, 2.1, -0.62), Vector3(1.95, 2.1, -0.62), 0.028, 0.028, 6)
+	b.u2 = TINTA
+	b.col = MB.mat(Color(0.9, 0.9, 0.9), MB.CHAPA)
+	var rs := []
+	for q in 7: # cobertura curva
+		var t := q / 6.0
+		rs.append(PackedVector3Array([Vector3(-2.15, 2.42 + 0.20 * sin(t * PI * 0.62), -0.78 + t * 1.55), Vector3(2.15, 2.42 + 0.20 * sin(t * PI * 0.62), -0.78 + t * 1.55)]))
+	for q in 6:
+		b.quad(rs[q][0], rs[q][1], rs[q + 1][1], rs[q + 1][0], Vector3(0, 1, 0))
+		b.quad(rs[q][0] - Vector3(0, 0.05, 0), rs[q][1] - Vector3(0, 0.05, 0), rs[q + 1][1] - Vector3(0, 0.05, 0), rs[q + 1][0] - Vector3(0, 0.05, 0), Vector3(0, -1, 0))
+	b.box(Vector3(0, 2.585, 0.775), Vector3(4.30, 0.10, 0.03))
+	b.u2 = Vector2.ZERO
+	b.col = MB.mat(Color(0.50, 0.30, 0.15), MB.MADEIRA)
+	for q in 3: b.box(Vector3(-0.45, 0.46, -0.48 + q * 0.13), Vector3(2.5, 0.035, 0.11))
+	b.col = Color(0.16, 0.18, 0.21)
+	for x: float in [-1.5, 0.6]: b.box(Vector3(x, 0.22, -0.36), Vector3(0.06, 0.44, 0.32))
+	# vidros: filetes claros sugerem a chapa sem precisar de transparência
+	b.col = Color(0.62, 0.72, 0.76)
+	for x: float in [-1.93, -0.65, 0.65, 1.93]: b.box(Vector3(x, 1.26, -0.62), Vector3(0.012, 1.66, 0.012))
+	for y: float in [0.44, 2.08]: b.box(Vector3(0, y, -0.62), Vector3(3.86, 0.014, 0.014))
+	# painel de propaganda aceso na ponta
+	b.col = Color(0.12, 0.13, 0.15)
+	b.box(Vector3(1.97, 1.18, 0.05), Vector3(0.14, 1.86, 1.16))
+	b.u2 = Vector2(1.1, 1)
+	b.col = Color(0.95, 0.95, 0.95)
+	for s: float in [-1.0, 1.0]: b.box(Vector3(1.97 + s * 0.068, 1.22, 0.05), Vector3(0.012, 1.60, 1.0))
+	b.u2 = Vector2.ZERO
+	# poste com a placa do ônibus
+	b.col = Color(0.55, 0.56, 0.58)
+	b.tube(Vector3(-2.55, 0, 0.45), Vector3(-2.55, 2.75, 0.45), 0.03, 0.03, 7)
+	b.col = Color(0.04, 0.20, 0.58)
+	b.box(Vector3(-2.55, 2.45, 0.45), Vector3(0.05, 0.62, 0.46))
+	b.col = Color(0.95, 0.95, 0.95)
+	for s: float in [-1.0, 1.0]:
+		b.box(Vector3(-2.55 + s * 0.028, 2.50, 0.45), Vector3(0.008, 0.24, 0.32))
+		b.box(Vector3(-2.55 + s * 0.028, 2.24, 0.45), Vector3(0.008, 0.07, 0.34))
+
+## banca de jornal com toldo, revistas e geladeira de bebida
+static func _banca(b: MB) -> void:
+	b.u2 = TINTA
+	b.col = MB.mat(Color(0.82, 0.82, 0.82), MB.CHAPA)
+	b.box(Vector3(0, 1.30, -0.75), Vector3(3.6, 2.60, 0.10))
+	for s: float in [-1.0, 1.0]: b.box(Vector3(s * 1.76, 1.30, 0.0), Vector3(0.10, 2.60, 1.60))
+	b.box(Vector3(0, 0.22, 0.66), Vector3(3.6, 0.44, 0.22))
+	b.box(Vector3(0, 2.72, 0.0), Vector3(3.9, 0.26, 1.9))
+	b.u2 = Vector2(1.0, 0)
+	b.col = Color(0.98, 0.96, 0.90)
+	b.box(Vector3(0, 2.72, 0.955), Vector3(2.7, 0.17, 0.02))
+	b.box(Vector3(0, 2.56, 0.1), Vector3(2.8, 0.03, 0.12))
+	b.u2 = Vector2.ZERO
+	b.col = Color(0.10, 0.10, 0.11)
+	b.box(Vector3(0, 2.735, 0.968), Vector3(1.9, 0.055, 0.01))
+	b.col = Color(0.16, 0.13, 0.11)
+	b.box(Vector3(0, 1.30, -0.62), Vector3(3.4, 2.30, 0.16))
+	var cs: Array[Color] = [Color(0.80, 0.12, 0.10), Color(0.95, 0.80, 0.12), Color(0.10, 0.36, 0.70), Color(0.92, 0.92, 0.90), Color(0.14, 0.50, 0.24), Color(0.62, 0.16, 0.48), Color(0.94, 0.48, 0.10)]
+	for y in 5:
+		for x in 11:
+			b.col = cs[(x * 3 + y * 5) % 7] * (0.82 + 0.18 * ((x + y) % 3) * 0.5)
+			b.box(Vector3(-1.5 + x * 0.30, 0.72 + y * 0.36, -0.52 + (4 - y) * 0.03), Vector3(0.23, 0.30, 0.02))
+	for x in 9:
+		b.col = cs[(x * 2) % 7]
+		b.box(Vector3(-1.3 + x * 0.32, 0.47, 0.64), Vector3(0.24, 0.06, 0.26))
+	b.u2 = Vector2(0.9, 0)
+	b.col = Color(0.72, 0.10, 0.08)
+	b.box(Vector3(2.12, 0.88, 0.1), Vector3(0.58, 1.76, 0.60))
+	b.col = Color(0.75, 0.90, 0.96)
+	b.box(Vector3(2.12, 0.98, 0.41), Vector3(0.46, 1.22, 0.02))
+	b.u2 = Vector2.ZERO
+
+## caçamba de entulho
+static func _cacamba(b: MB) -> void:
+	b.u2 = TINTA
+	b.col = MB.mat(Color(0.80, 0.80, 0.80), MB.CORRUGADO)
+	var p := [Vector3(-1.05, 0.12, 0), Vector3(1.05, 0.12, 0), Vector3(1.62, 1.28, 0), Vector3(-1.62, 1.28, 0)]
+	for s: float in [-1.0, 1.0]:
+		var z := Vector3(0, 0, s * 0.82)
+		b.quad(p[0] + z, p[1] + z, p[2] + z, p[3] + z, Vector3(0, 0, s))
+		b.quad(p[0] + z * 0.96, p[1] + z * 0.96, p[2] + z * 0.96, p[3] + z * 0.96, Vector3(0, 0, -s))
+		b.box(Vector3(0, 1.28, s * 0.82), Vector3(3.30, 0.09, 0.09))
+		for x: float in [-0.8, 0.0, 0.8]: b.box(Vector3(x, 0.70, s * 0.84), Vector3(0.09, 1.14, 0.06))
+		var a := Vector3(s * 1.05, 0.12, -0.82)
+		var c := Vector3(s * 1.62, 1.28, -0.82)
+		var l := Vector3(0, 0, 1.64)
+		b.quad(a, a + l, c + l, c, Vector3(s, -0.4, 0).normalized())
+		b.quad(a, a + l, c + l, c, Vector3(-s, 0.4, 0).normalized())
+		b.box(Vector3(s * 1.62, 1.28, 0), Vector3(0.09, 0.09, 1.70))
+	b.u2 = Vector2.ZERO
+	b.col = MB.mat(Color(0.46, 0.36, 0.28), MB.TERRA)
+	b.ball(Vector3(-0.2, 0.92, 0.0), Vector3(1.25, 0.42, 0.72), 9, 5)
+	b.col = MB.mat(Color(0.55, 0.26, 0.17), MB.TIJOLO)
+	for q in 5: b.box(Vector3(-0.7 + q * 0.33, 1.27 + 0.05 * sin(q * 4.0), 0.3 * sin(q * 2.3)), Vector3(0.24, 0.12, 0.12))
+
+## quiosque de praia: balcão redondo, cobertura de sapê, bancos e cocos
+static func _quiosque(b: MB) -> void:
+	b.u2 = TINTA
+	b.col = MB.mat(Color(0.92, 0.92, 0.92), MB.MADEIRA)
+	b.loft([MB.ring(Vector3(0, 0, 0), 1.55, 1.55, 12), MB.ring(Vector3(0, 1.02, 0), 1.62, 1.62, 12)], true, false)
+	b.u2 = Vector2.ZERO
+	b.col = MB.mat(Color(0.42, 0.26, 0.14), MB.MADEIRA)
+	b.loft([MB.ring(Vector3(0, 1.02, 0), 1.85, 1.85, 14), MB.ring(Vector3(0, 1.10, 0), 1.85, 1.85, 14)], true, true)
+	for q in 5:
+		var a := TAU * q / 5.0 + 0.3
+		b.tube(Vector3(cos(a) * 1.48, 0, sin(a) * 1.48), Vector3(cos(a) * 1.40, 2.55, sin(a) * 1.40), 0.07, 0.06, 6)
+	b.col = MB.mat(Color(0.56, 0.44, 0.25), MB.FOLHAGEM)
+	var rs := []
+	for q: Array in [[2.30, 2.75], [2.42, 2.66], [2.95, 1.75], [3.45, 0.85], [3.85, 0.10]]: rs.append(MB.ring(Vector3(0, q[0], 0), q[1], q[1], 16))
+	b.loft(rs, true, false)
+	b.col = Color(0.30, 0.23, 0.14)
+	b.loft([MB.ring(Vector3(0, 2.30, 0), 2.74, 2.74, 16), MB.ring(Vector3(0, 2.75, 0), 1.2, 1.2, 16), MB.ring(Vector3(0, 3.3, 0), 0.1, 0.1, 16)], true, false)
+	b.u2 = Vector2(1.3, 0)
+	b.col = Color(1.0, 0.82, 0.52)
+	for q in 8:
+		var a := TAU * q / 8.0
+		b.ball(Vector3(cos(a) * 2.45, 2.24, sin(a) * 2.45), Vector3.ONE * 0.055, 5, 3)
+	b.u2 = Vector2.ZERO
+	for q in 7: # cocos no balcão e bancos em volta
+		var a := TAU * q / 7.0
+		b.col = Color(0.20, 0.36, 0.10) if q % 2 == 0 else Color(0.42, 0.30, 0.16)
+		if q < 4: b.ball(Vector3(cos(a) * 1.55, 1.22, sin(a) * 1.55), Vector3(0.12, 0.14, 0.12), 7, 4)
+		b.col = Color(0.42, 0.43, 0.45)
+		b.tube(Vector3(cos(a) * 2.25, 0, sin(a) * 2.25), Vector3(cos(a) * 2.25, 0.70, sin(a) * 2.25), 0.03, 0.03, 5)
+		b.u2 = TINTA
+		b.col = Color(0.85, 0.85, 0.85)
+		b.tube(Vector3(cos(a) * 2.25, 0.70, sin(a) * 2.25), Vector3(cos(a) * 2.25, 0.77, sin(a) * 2.25), 0.19, 0.18, 9)
+		b.u2 = Vector2.ZERO
+
+## placa de esquina com os nomes das duas ruas
+static func _placa(b: MB) -> void:
+	b.col = Color(0.50, 0.51, 0.53)
+	b.tube(Vector3.ZERO, Vector3(0, 2.72, 0), 0.028, 0.026, 6)
+	for q: Array in [[2.60, 0.0], [2.34, PI * 0.5]]:
+		b.xf = Transform3D(Basis(Vector3.UP, q[1]), Vector3(0, q[0], 0))
+		b.col = Color(0.02, 0.09, 0.34)
+		b.box(Vector3(0.42, 0, 0), Vector3(0.80, 0.21, 0.018))
+		b.col = Color(0.92, 0.93, 0.95)
+		for s: float in [-1.0, 1.0]:
+			b.box(Vector3(0.40, 0.02, s * 0.010), Vector3(0.58, 0.055, 0.004))
+			b.box(Vector3(0.28, -0.06, s * 0.010), Vector3(0.30, 0.025, 0.004))
+	b.xf = Transform3D.IDENTITY
+
+static func _cone(b: MB) -> void:
+	b.col = Color(0.90, 0.22, 0.02)
+	b.box(Vector3(0, 0.02, 0), Vector3(0.40, 0.04, 0.40))
+	var rs := []
+	for q: Array in [[0.04, 0.15], [0.28, 0.105], [0.28, 0.108], [0.44, 0.078], [0.44, 0.075], [0.70, 0.028]]: rs.append(MB.ring(Vector3(0, q[0], 0), q[1], q[1], 10))
+	b.loft(rs, true, true)
+	b.col = Color(0.95, 0.95, 0.95)
+	b.loft([MB.ring(Vector3(0, 0.29, 0), 0.112, 0.112, 10), MB.ring(Vector3(0, 0.43, 0), 0.084, 0.084, 10)], true, false)

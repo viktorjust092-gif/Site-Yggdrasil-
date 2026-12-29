@@ -11,6 +11,7 @@ var parked: Array = []
 var has_ground := false
 var lamps := PackedVector3Array()    ## lâmpadas de poste, usadas pelo LightPool
 var neons: Array = []                ## [posição, cor] dos letreiros
+var verde := {}                      ## chão plantável, lido por Relva
 var kits: Array[Dictionary] = []     ## peças de perto por quadrante, desenhadas por Field
 var body: RID
 var shapes: Array[RID] = []
@@ -21,7 +22,7 @@ func setup(d: ChunkData) -> void:
 	key = Vector2i(d.cx, d.cz)
 
 ## peças que só fazem sentido até certa distância; as demais duram enquanto o chunk existir
-const RANGE := {"grass": 80.0, "hay": 90.0, "fence": 100.0, "lamp": 230.0, "poste": 190.0, "signal": 220.0, "bush": 110.0, "rock": 150.0, "corn": 130.0, "cane": 130.0, "crane": 0.0, "roof": 0.0, "roof4": 0.0, "roof1": 150.0}
+const RANGE := {"grass": 64.0, "seco": 100.0, "hay": 90.0, "fence": 100.0, "lamp": 230.0, "poste": 190.0, "signal": 220.0, "rock": 150.0, "corn": 120.0, "cane": 120.0, "crane": 0.0, "roof": 0.0, "roof4": 0.0, "roof1": 150.0}
 const SHADOW := ["roof", "roof4", "poste"]
 
 ## retorna true quando terminou
@@ -37,6 +38,7 @@ func step() -> bool:
 	_lights(data.glows)
 	parked = data.parking
 	kits = data.kits
+	verde = data.verde
 	data = null
 	stage = 2
 	return true
@@ -48,16 +50,16 @@ func _plan() -> void:
 	if data.road != null and not data.road.ix.is_empty(): _jobs.append(_surface.bind(data.road, Mats.m.road))
 	_q("box", data.boxes, 20, 0.0, 0.0, true)
 	_q("cyl", data.cyls, 20, 0.0, 0.0, true)
+	var longe := {}
 	for k: String in data.props:
 		var b: PackedFloat32Array = data.props[k]
 		match k:
-			"palm", "tree":
-				_q(k, b, 16, 0.0, 95.0, true)
-				_q(k + "_lo", b, 16, 95.0, 430.0, false)
-			"ftree", "pine":
-				_q("tree" if k == "ftree" else k, b, 16, 0.0, 30.0, true)
-				_q("tree_lo" if k == "ftree" else "pine_lo", b, 16, 30.0, 520.0, false)
+			"palm", "tree", "pine", "arau", "bush":
+				_jobs.append(_planta.bind(k, b, Flora.PERTO[k + "_hd"], -1.0))
+				longe[k] = b
+			"grass", "corn", "cane", "seco": _jobs.append(_planta.bind(k, b, 0.0, RANGE[k]))
 			_: _q(k, b, 16, 0.0, RANGE.get(k, 110.0), k in SHADOW)
+	if not longe.is_empty(): _jobs.append(_cartoes.bind(longe))
 	_q("box", data.bits, 20, 0.0, 110.0, true)
 	for k: String in data.glows:
 		var b: PackedFloat32Array = data.glows[k]
@@ -76,7 +78,7 @@ func _surface(b: MB, mat: Material) -> void:
 	tris += b.ix.size() / 3
 	add_child(mi)
 
-func _mm(mesh: String, buf: PackedFloat32Array, stride: int, vbeg: float, vend: float, shadow: bool, mat: Material, colors: bool) -> void:
+func _mm(mesh: String, buf: PackedFloat32Array, stride: int, vbeg: float, vend: float, shadow: bool, mat: Material, colors: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = colors or stride == 20
@@ -92,6 +94,18 @@ func _mm(mesh: String, buf: PackedFloat32Array, stride: int, vbeg: float, vend: 
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(mi)
+	return mi
+
+## vegetação: a distância é decidida planta a planta no shader
+func _planta(k: String, b: PackedFloat32Array, de: float, ate: float) -> void:
+	var mi := _mm(k, b, 16, 0.0, (Flora.MEDIO if ate < 0.0 else ate) + 25.0, ate < 0.0, null, false)
+	mi.set_instance_shader_parameter("faixa", Vector2(de, ate))
+
+## todas as árvores do chunk como cartões, em um desenho só, para além da malha média
+func _cartoes(por: Dictionary) -> void:
+	var out := PackedFloat32Array()
+	for k: String in por: out.append_array(Horizonte.cartoes(por[k], Flora.LONGE.find(k)))
+	_mm("ponto", out, 16, 0.0, 0.0, false, Mats.m.arvore_perto, false).extra_cull_margin = 14.0
 
 func _lights(g: Dictionary) -> void:
 	var b: PackedFloat32Array = g.get("beam", PackedFloat32Array())

@@ -123,6 +123,8 @@ static func fundos(c: ChunkData, fc: Vector2, g: Vector2, u: float, lw: float, v
 		var q := at(c, fc, g, u + lw * r.randf_range(-0.36, 0.36), d - minf(esp * 0.4, 2.6), 0.1)
 		if r.randf() < 0.3: c.palm(q, 0.85)
 		else: c.tree(q, r.randf_range(0.6, 0.95))
+		if r.randf() < 0.34: c.prop("banana", at(c, fc, g, u + lw * r.randf_range(-0.42, 0.42), d - 1.2, 0.1), r.randf() * TAU, r.randf_range(0.8, 1.1))
+		if r.randf() < 0.5: c.prop(["monst", "fern"][r.randi() % 2], at(c, fc, g, u + lw * r.randf_range(-0.42, 0.42), d - 0.9, 0.1), r.randf() * TAU, r.randf_range(0.8, 1.2))
 
 static func janelas(c: ChunkData, fc: Vector2, g: Vector2, u: float, v: float, y: float, w: float, h: float, style: float, furo: float, col: Color, tipo: String) -> void:
 	var n := celas(w, style)
@@ -233,7 +235,8 @@ static func casa(c: ChunkData, fc: Vector2, g: Vector2, u0: float, lw: float, d:
 		if b > a + 0.15: bx(c, fc, g, (a + b) * 0.5, 0.1, 0.05, Vector3(b - a, hm, 0.18), cm, 1, true)
 		bx(c, fc, g, u0 + lw * 0.5, d * 0.5, 0.05, Vector3(0.16, 1.9, d), muro, 1, true)
 	else:
-		for k in 3: c.prop("bush", at(c, fc, g, u0 + lw * r.randf_range(-0.42, 0.42), r.randf_range(0.8, 2.0), 0.1), r.randf() * TAU, r.randf_range(0.6, 1.1))
+		for k in 3: c.prop("bush", at(c, fc, g, u0 + lw * r.randf_range(-0.42, 0.42), r.randf_range(0.8, 2.0), 0.1), r.randf() * TAU, r.randf_range(0.6, 1.1), Color(r.randf(), c.florada(0.35), 0, 1))
+		for k in 3: c.prop(["flores", "flores", "monst"][k], at(c, fc, g, u0 + lw * r.randf_range(-0.42, 0.42), r.randf_range(0.6, 1.8), 0.1), r.randf() * TAU, r.randf_range(0.8, 1.2))
 		if r.randf() < 0.5: bx(c, fc, g, u0 + lw * 0.5, d * 0.62, 0.05, Vector3(0.14, 1.7, d * 0.7), Color("e4dccb"), 1, true)
 	if r.randf() < 0.4: c.kit("vaso", at(c, fc, g, ud + 1.1, sb - 0.35, 0.1), 0.0, Vector3.ONE, Color.WHITE)
 	if r.randf() < (0.5 if st == JARDIM else 0.22): c.palm(at(c, fc, g, u0 - lado * lw * 0.36, 2.2, 0.1), 0.8)

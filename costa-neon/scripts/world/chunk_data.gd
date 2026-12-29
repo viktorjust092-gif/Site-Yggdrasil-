@@ -33,6 +33,10 @@ var se := {}                         ## Vector2i -> há rua secundária nessa di
 var parking: Array = []              ## [pos, yaw]
 var buildings_only := false
 var hw_near := false
+var gb := -1                         ## início da grade 13x13 do relevo em ground
+var rects := PackedFloat32Array()    ## pisos planos pintados por cima, em ordem: x0 z0 x1 z1 y grama
+var pisos := PackedFloat32Array()    ## peças rentes ao chão sem colisão: x z hx hz
+var verde := {}                      ## chão plantável, lido por Relva
 
 func _init(x: int, z: int) -> void:
 	cx = x
@@ -49,6 +53,40 @@ func build() -> ChunkData:
 	ground = MB.new()
 	road = MB.new()
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]: se[d] = MapData.sec(key, d)
+	_montar()
+	if not buildings_only: _verde()
+	return self
+
+## resumo do chão para o capim 3D: relevo com peso de grama, pisos, obstáculos e pistas
+func _verde() -> void:
+	var h := PackedFloat32Array()
+	var g := PackedFloat32Array()
+	var tem := false
+	if gb >= 0:
+		h.resize(169)
+		g.resize(169)
+		for i in 169:
+			var c := ground.c[gb + i]
+			h[i] = ground.v[gb + i].y
+			g[i] = c.g - c.a * 0.7 - c.r - c.b if h[i] > 0.3 else 0.0
+			if g[i] > 0.12: tem = true
+	for i in range(5, rects.size(), 6): if rects[i] > 0.12: tem = true
+	if not tem: return
+	var cs := PackedFloat32Array()
+	for c: Array in cols:
+		var s: Vector3 = c[1]
+		if s.x > 100.0 or minf(s.x, s.z) > 44.0: continue # o próprio piso do chunk
+		cs.append_array([c[0].x, c[0].z, s.x * 0.5, s.z * 0.5, cos(c[2]), sin(c[2])])
+	for i in range(0, pisos.size(), 4): cs.append_array([pisos[i], pisos[i + 1], pisos[i + 2], pisos[i + 3], 1.0, 0.0])
+	for b: Array in parking: cs.append_array([b[0].x, b[0].z, 1.2, 2.6, cos(b[1]), sin(b[1])])
+	var vs := PackedFloat32Array()
+	for q: int in Terra.near.get(Vector2i(cx, cz), []): vs.append_array([Terra.seg_a[q].x, Terra.seg_a[q].z, Terra.seg_b[q].x, Terra.seg_b[q].z])
+	if gb >= 0 and node: # avenidas da capital sobre o relevo
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if MapData.arm(cx, cz, d) != 0: vs.append_array([o.x, o.y, o.x + d.x * 60.0, o.y + d.y * 60.0])
+	verde = {o = o, h = h, g = g, rects = rects, cols = cs, vias = vs}
+
+func _montar() -> ChunkData:
 	if not MapData.in_cap(o):
 		if node: _lots()
 		if buildings_only:
@@ -103,6 +141,7 @@ func box(p: Vector3, s: Vector3, c: Color, mode: int, solid := false, yaw := 0.0
 	_push(bits if fino else boxes, t, c, cu)
 	if buildings_only and s.y > 2.3 and s.x > 3.6 and s.z > 3.6 and mode in [0, 1, 3, 4, 5]: lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, mode, fila])
 	if solid: cols.append([t.origin, s, yaw, 0])
+	elif flat_city and p.y < yo + 0.45 and s.x * s.z > 0.5: pisos.append_array([p.x, p.z, s.x * 0.5, s.z * 0.5])
 
 ## telhado: roof duas águas (cumeeira em X), roof4 quatro águas, roof1 uma água caindo para +Z
 func roof(kind: String, p: Vector3, yaw: float, s: Vector3, c: Color) -> void:
@@ -133,6 +172,11 @@ func prop(k: String, p: Vector3, yaw := 0.0, sc := 1.0, custom := Color.BLACK) -
 	if Kit.ALCANCE.has(k):
 		kit(k, p, yaw, Vector3.ONE * sc, TROPIC[int(custom.r * 7.99)])
 		return
+	if buildings_only and not k in Flora.LONGE: return
+	if Flora.PERTO.has(k): # planta que só existe perto da câmera
+		kit(k, p, yaw, Vector3.ONE * sc, custom)
+		return
+	if Flora.PERTO.has(k + "_hd"): kit(k + "_hd", p, yaw, Vector3.ONE * sc, custom)
 	_push16(props, k, Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3.ONE * sc), p), custom)
 
 func glow(k: String, p: Vector3, s: Vector3, c: Color) -> void:
@@ -145,8 +189,13 @@ func palm(p: Vector3, sc := 1.0) -> void:
 
 func tree(p: Vector3, sc := 1.0) -> void:
 	if hw_near and Terra.road_at(Vector2(p.x, p.z)).x < 13.0: return
-	prop("tree", p, rng.randf() * TAU, sc * rng.randf_range(0.8, 1.35))
+	prop("tree", p, rng.randf() * TAU, sc * rng.randf_range(0.8, 1.35), Color(rng.randf(), florada(0.15), 0, 1))
 	cols.append([p + Vector3(0, 1.5, 0), Vector3(0.5, 3, 0.5), 0.0, 1])
+
+## 0 = só folhas; senão, uma das floradas da Flora (índice/8)
+func florada(chance: float) -> float:
+	var q := rng.randf() / chance
+	return (1.0 + floorf(q * Flora.FLORADAS)) / 8.0 if q < 1.0 else 0.0
 
 ## neon: caixa emissiva + halo
 func neon(p: Vector3, s: Vector3, c: Color, blink := 1.0) -> void:
@@ -375,6 +424,9 @@ func _lot_parque(c: Vector2) -> void:
 		if rng.randf() < 0.35: palm(_w(p.x, p.y, 0.1))
 		else: tree(_w(p.x, p.y, 0.1), 1.15)
 	for k in 9: prop("bush", _w(c.x + rng.randf_range(-22, 22), c.y + rng.randf_range(-22, 22), 0.1), rng.randf() * TAU, rng.randf_range(0.8, 1.6))
+	for k in 16:
+		var a := TAU * k / 16.0
+		prop("flores", _w(c.x + cos(a) * 6.3, c.y + sin(a) * 6.3, 0.1), a, 1.1)
 	cyl(_w(c.x, c.y, 0.1), 5.0, 0.55, Color("cfc7b8"), 1, true)
 	cyl(_w(c.x, c.y, 0.18), 4.5, 0.55, Color.WHITE, 6)
 	cyl(_w(c.x, c.y, 0.1), 0.9, 2.6, Color("cfc7b8"), 1)
@@ -392,6 +444,7 @@ func _interior() -> Color:
 	return Color(0, 1, 0, 0)
 
 func _rect(x0: float, z0: float, x1: float, z1: float, y: float, w: Color) -> void:
+	rects.append_array([o.x + x0, o.y + z0, o.x + x1, o.y + z1, yo + y, w.g - w.b - w.a - w.r])
 	ground.col = w
 	ground.quad(_w(x0, z0, y), _w(x1, z0, y), _w(x1, z1, y), _w(x0, z1, y), Vector3.UP)
 
@@ -453,6 +506,7 @@ func _terrain(_smin: float, hd: float) -> void:
 	var cell := 10.0
 	var n := 12
 	var base := ground.v.size()
+	gb = base
 	var y0 := -0.03
 	for j in n + 1:
 		for i in n + 1:
@@ -572,6 +626,7 @@ func _arm_props(d: Vector2, ln: float, arm: int) -> void:
 				elif r < 0.5: prop("trash", Vector3(q.x, y, q.y))
 				elif r < 0.62: prop("hydrant", Vector3(q.x, y, q.y))
 			along += 30.0
+		_mobilia(d, l, y, ln, arm, dist)
 		# vagas de estacionamento junto ao meio-fio (sentido da mão direita)
 		if sg > 0.0 or arm == 1:
 			var dr := d if sg > 0.0 else -d
@@ -579,6 +634,29 @@ func _arm_props(d: Vector2, ln: float, arm: int) -> void:
 				if rng.randf() < 0.45:
 					var p := o + d * (24.0 + k * 18.0) + l * 5.7
 					parking.append([Vector3(p.x, yo, p.y), atan2(-dr.x, -dr.y)])
+
+## ponto de ônibus, banca, orelhão e placa de esquina na calçada; sorteio próprio para não mexer no resto da quadra
+func _mobilia(d: Vector2, l: Vector2, y: float, ln: float, arm: int, dist: int) -> void:
+	if dist == MapData.D.PORTO or arm != 1: return
+	var h := absi(hash(Vector3i(cx, cz, int(d.x * 3.0 + d.y * 5.0 + l.x * 11.0 + l.y * 17.0))))
+	var rua := atan2(-l.x, -l.y)                 # +Z da peça aponta para a rua
+	var cor: Color = TROPIC[h % 8]
+	if ln > 40.0 and h % 5 < 2:
+		var p := o + d * 34.6 + l * 9.35
+		if hw_near and Terra.road_at(p).x < 13.0: return
+		if h % 5 == 0 or dist != MapData.D.CENTRO:
+			kit("ponto", Vector3(p.x, y, p.y), rua, Vector3.ONE, cor)
+			cols.append([Vector3(p.x, y + 1.3, p.y) + Vector3(l.x, 0, l.y) * 0.62, Vector3(4.2, 2.6, 0.2), rua, 0])
+		else:
+			kit("banca", Vector3(p.x, y, p.y), rua, Vector3.ONE, cor)
+			cols.append([Vector3(p.x, y + 1.35, p.y), Vector3(3.9, 2.7, 1.7), rua, 0])
+	if h % 7 == 3:
+		var p := o + d * 12.6 + l * 8.4
+		kit("orelhao", Vector3(p.x, y, p.y), rua, Vector3.ONE, [Color(0.05, 0.22, 0.62), Color(0.95, 0.42, 0.05), Color(0.10, 0.45, 0.25)][h % 3])
+		cols.append([Vector3(p.x, y + 1.0, p.y), Vector3(0.3, 2.0, 0.3), 0.0, 1])
+	if l.x + l.y > 0.0 and ln > 20.0:
+		var p := o + d * 9.6 + l * 9.6
+		kit("placa", Vector3(p.x, y, p.y), atan2(d.x, d.y), Vector3.ONE, Color.WHITE)
 
 func _signals() -> void:
 	for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
@@ -637,6 +715,14 @@ func _side_props(fd: Vector2, p: Vector2, ln: float) -> void:
 	var y := yo + MapData.SLAB
 	var jard := MapData.district(o + fd * 35.0 + p * 35.0) in [MapData.D.JARDIM, MapData.D.PARQUE]
 	var pos := fd.x + fd.y > 0.0
+	var h := absi(hash(Vector3i(cx * 3 + int(fd.x), cz * 3 + int(fd.y), int(p.x * 2.0 + p.y * 5.0))))
+	if h % 11 == 4 and ln > 40.0:
+		var q := o + fd * 57.7 + p * 36.0
+		kit("cacamba", Vector3(q.x, yo + 0.01, q.y), atan2(fd.x, fd.y), Vector3.ONE, RUST[h % 6])
+		cols.append([Vector3(q.x, yo + 0.65, q.y), Vector3(3.0, 1.3, 1.6), atan2(fd.x, fd.y), 0])
+		for s: float in [-1.0, 1.0]:
+			var e := q + p * s * 2.6
+			kit("cone", Vector3(e.x, yo + 0.01, e.y), 0.0, Vector3.ONE, Color.WHITE)
 	for along: float in [15.0, 45.0]:
 		var q := o + fd * 56.1 + p * along
 		if pos:
@@ -721,6 +807,18 @@ func _hill_props() -> void:
 		else: prop("rock", Vector3(p.x, y, p.y), rng.randf() * TAU, rng.randf_range(0.8, 2.4))
 
 func _beach_props() -> void:
+	var hq := absi(hash(Vector2i(cx * 7 + 1, cz * 13 + 5)))
+	if hq % 3 != 0:
+		for k in 12: # um quiosque por trecho, logo depois do calçadão
+			var p := o + Vector2(((hq >> 3) % 100 - 50) * 0.9, ((hq >> 11) % 100 - 50) * 0.9) + Vector2.from_angle(k * 0.7) * k * 4.0
+			var s := MapData.ring_s(p)
+			if s < 21.0 or s > 28.0 or absf(p.x - o.x) > 58.0 or absf(p.y - o.y) > 58.0: continue
+			if p.distance_to(MapData.LIGHT_HOUSE) < 40.0 or MapData.district(p) == MapData.D.PORTO or (absf(p.x) < 440.0 and p.y > 0.0): continue
+			if hw_near and Terra.road_at(p).x < 16.0: continue
+			var y := MapData.height(p.x, p.y) - 0.05
+			kit("quiosque", Vector3(p.x, y, p.y), 0.0, Vector3.ONE, TROPIC[hq % 8])
+			cols.append([Vector3(p.x, y + 0.6, p.y), Vector3(3.4, 1.2, 3.4), 0.0, 1])
+			break
 	for k in 26:
 		var p := o + Vector2(rng.randf_range(-60, 60), rng.randf_range(-60, 60))
 		var s := MapData.ring_s(p)

@@ -19,6 +19,7 @@ void fragment() {
 	vec3 nw = normalize(wn);
 	vec4 w = wgt;
 	w.g *= 0.55 + f;
+	float sombra = min(wgt.r + wgt.g + wgt.b + wgt.a, 1.0); // pesos somando menos que 1: chão de mata
 	w /= max(w.r + w.g + w.b + w.a, 0.001);
 	float wet = smoothstep(0.15, -1.3, wp.y - 0.25 * sin(g_time * 0.5 + m * 6.0));
 	vec3 col[4];
@@ -49,6 +50,9 @@ void fragment() {
 		uv /= 3.0;
 		float ta = det_tone(uv, lay[a]);
 		float tb = det_tone(uv, lay[b]);
+		// na grama o volume vem do capim 3D: a textura entra mais suave
+		if (a == 1) { ta = mix(1.0, ta, 0.55); }
+		if (b == 1) { tb = mix(1.0, tb, 0.55); }
 		float k = w[b] / (w[a] + w[b]);
 		float ha = port && a == 2 ? 1.0 : ta; // ali o tom é desenho, não relevo
 		float hb = port && b == 2 ? 1.0 : tb;
@@ -56,11 +60,12 @@ void fragment() {
 		k *= port ? smoothstep(0.18, 0.40, k) : 1.0;
 		vec2 d = mix(det_xy(uv, lay[a]), det_xy(uv, lay[b]), k);
 		alb = mix(col[a] * ta, col[b] * tb, k);
-		nw = det_bend(nw, t, bt, d, 0.85 * (1.0 - wet * 0.8));
+		nw = det_bend(nw, t, bt, d, (a == 1 ? 0.45 : 0.85) * (1.0 - wet * 0.8));
 		rough -= (1.0 - min(ta, 1.0)) * 0.1;
 	} else {
 		alb = col[0] * w.r + col[1] * w.g + col[2] * w.b + col[3] * w.a;
 	}
+	alb *= sombra;
 	ALBEDO = alb;
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ROUGHNESS = rough;

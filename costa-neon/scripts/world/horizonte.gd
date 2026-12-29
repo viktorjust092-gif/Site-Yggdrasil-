@@ -9,6 +9,7 @@ const AH := 513
 const LAD := 64                 ## células por ladrilho de relevo (3,2 km)
 const BLOCO := 9000.0           ## alcance dos quarteirões (m)
 const SAIA := 40.0
+const COPA_MARGEM := 14.0       ## o cartão da árvore passa dos limites da malha unitária
 
 var d := {}
 var alt := PackedByteArray()
@@ -16,6 +17,7 @@ var raio := 1300.0              ## até aqui as casas são desenhadas uma a uma
 var rb := 0.0                   ## quanto do raio já está carregado
 var luzes: Array[MultiMeshInstance3D] = []
 var quart: Array[MultiMeshInstance3D] = []
+var torres: Array[MultiMeshInstance3D] = []
 var relevo: Array[MeshInstance3D] = []
 var ix := {}                    ## Vector2i -> [primeira casa, casas, primeira árvore, árvores]
 var casas := {}                 ## Vector2i -> nós já montados
@@ -45,7 +47,7 @@ func _ready() -> void:
 		ix[k][2] = d.ai[i + 2]
 		ix[k][3] = d.ai[i + 3]
 	quart = _lista("c", Props.mesh.casa, Mats.m.city_far, BLOCO)
-	_lista("t", Props.mesh.casa, Mats.m.city_far, 0.0)
+	torres = _lista("t", Props.mesh.casa, Mats.m.city_far, 0.0)
 	luzes = _lista("l", Props.mesh.ponto, Mats.m.luzes, 0.0)
 	WorkerThreadPool.wait_for_group_task_completion(g)
 	for a: Array in _arr:
@@ -64,7 +66,10 @@ func _ready() -> void:
 	G.quality_changed.connect(apply_quality)
 	apply_quality()
 
-func apply_quality() -> void: _alt = -1
+func apply_quality() -> void:
+	_alt = -1
+	for m in torres: m.visibility_range_end = G.alcance() if G.opt.vista < 2 else 0.0
+	for m in luzes: m.visibility_range_end = G.alcance() if G.opt.vista < 2 else 0.0
 
 ## conforme a altura da câmera: no chão os quarteirões de perto tapam o resto; no ar vale o alcance todo
 var _alt := -1
@@ -74,7 +79,7 @@ func _alcance(y: float) -> void:
 	_alt = a
 	var k := a / 8.0
 	raio = lerpf(850.0, 1300.0, minf(k * 2.0, 1.0)) if G.ultra else lerpf(500.0, 700.0, k)
-	for q in quart: q.visibility_range_end = lerpf(5200.0, BLOCO, k) if G.ultra else lerpf(3400.0, 5500.0, k)
+	for q in quart: q.visibility_range_end = minf(lerpf(5200.0, BLOCO, k) if G.ultra else lerpf(3400.0, 5500.0, k), G.alcance() * 0.6)
 
 func _tex(w: int, h: int, b: PackedByteArray, mip: bool) -> ImageTexture:
 	var i := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, b)
@@ -265,6 +270,7 @@ func _process(dt: float) -> void:
 	if G.cam == null: return
 	var p := G.cam.global_position
 	RenderingServer.global_shader_parameter_set("g_cam", p)
+	if G.player: RenderingServer.global_shader_parameter_set("g_pe", G.player.global_position)
 	_t -= dt
 	if _t <= 0.0:
 		_t = 0.2
@@ -280,6 +286,20 @@ static func _dist(k: Vector2i, p: Vector3) -> float:
 	var c := (Vector2(k) * 5.0 + Vector2(2, 2)) * 120.0
 	return Vector2(maxf(absf(p.x - c.x) - 300.0, 0.0), maxf(absf(p.z - c.y) - 300.0, 0.0)).length()
 
+## ladrilho com casas gravadas ou com terra onde plantar mato
+func _existe(k: Vector2i) -> bool:
+	if ix.has(k): return true
+	if _vazio.has(k): return false
+	for x in 5:
+		for z in 5:
+			var c := Vector2i(k.x * 5 + x, k.y * 5 + z)
+			if absi(c.x) <= MapData.HX and absi(c.y) <= MapData.HZ and Terra.shore(c.x * 120.0, c.y * 120.0) < 60.0:
+				ix[k] = [0, 0, 0, 0]
+				return true
+	_vazio[k] = true
+	return false
+var _vazio := {}
+
 var _plano := Vector3(1e9, 0, 0)
 func _planeja(p: Vector3) -> void:
 	_plano = p
@@ -292,7 +312,7 @@ func _planeja(p: Vector3) -> void:
 		for x in range(a.x, b.x + 1):
 			for z in range(a.y, b.y + 1):
 				var k := Vector2i(x, z)
-				if not ix.has(k) or casas.has(k): continue
+				if casas.has(k) or not _existe(k): continue
 				var e := _dist(k, p)
 				if e > r + 160.0: continue
 				perto = minf(perto, Vector2(e, maxf(p.y - 60.0, 0.0)).length())
@@ -355,11 +375,42 @@ func _gera(k: Vector2i) -> void:
 		t[w + 7] = b.decode_s16(i + 4) * 0.03125
 		t[w + 10] = s
 		t[w + 11] = o.y + b.decode_s16(i + 2) * 0.0625
-		t[w + 12] = b[i + 7]
+		t[w + 12] = b[i + 7] & 15
 		t[w + 13] = fmod(q * 0.6180339, 1.0)
+		t[w + 14] = (b[i + 7] >> 4) / 8.0
+	for x in 5:
+		for z in 5: t.append_array(_mato(k.x * 5 + x, k.y * 5 + z))
 	mutex.lock()
 	feitos.append([k, c, t])
 	mutex.unlock()
+
+## árvores do mato de uma quadra, no mesmo sorteio do chunk completo
+static func _mato(x: int, z: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if absi(x) > MapData.HX or absi(z) > MapData.HZ or MapData.node_ok(x, z): return out
+	var c := ChunkData.new(x, z)
+	if MapData.in_cap(c.o) or Terra.shore(c.o.x, c.o.y) > 230.0 or Terra.biome(c.o.x, c.o.y) == Terra.B.FAVELA: return out
+	c.buildings_only = true
+	Wild._flora(c, Terra.air_at(c.o, 60.0) >= 0)
+	for k: String in c.props: out.append_array(cartoes(c.props[k], Flora.LONGE.find(k)))
+	return out
+
+## instâncias de planta (12 xf + 4 custom) -> cartões para far_tree.gdshader
+static func cartoes(b: PackedFloat32Array, especie: int) -> PackedFloat32Array:
+	var t := PackedFloat32Array()
+	t.resize(b.size())
+	for i in range(0, b.size(), 16):
+		var s := b[i + 5]
+		t[i] = s
+		t[i + 3] = b[i + 3]
+		t[i + 5] = s
+		t[i + 7] = b[i + 7]
+		t[i + 10] = s
+		t[i + 11] = b[i + 11]
+		t[i + 12] = especie
+		t[i + 13] = b[i + 12]
+		t[i + 14] = b[i + 13]
+	return t
 
 ## um ladrilho pronto por quadro
 func _monta() -> void:
@@ -371,7 +422,9 @@ func _monta() -> void:
 	fila.erase(f[0])
 	var ns := []
 	if not f[1].is_empty(): ns.append(_mm(Props.mesh.casa, Mats.m.city, f[1]))
-	if not f[2].is_empty(): ns.append(_mm(Props.mesh.copa, Mats.m.arvore, f[2]))
+	if not f[2].is_empty():
+		ns.append(_mm(Props.mesh.ponto, Mats.m.arvore, f[2]))
+		ns[-1].extra_cull_margin = COPA_MARGEM
 	casas[f[0]] = ns
 
 ## tudo que cabe no raio já está na tela

@@ -219,7 +219,7 @@ func _celula(id: int) -> void:
 	if node:
 		for k: String in ["tree", "palm"]:
 			var buf: PackedFloat32Array = c.props.get(k, PackedFloat32Array())
-			for i in range(0, buf.size(), 16): out.a.append([buf[i + 3], buf[i + 7], buf[i + 11], buf[i + 5], 0 if k == "tree" else 1])
+			for i in range(0, buf.size(), 16): out.a.append([buf[i + 3], buf[i + 7], buf[i + 11], buf[i + 5], (0 if k == "tree" else 1) | (roundi(buf[i + 13] * 8.0) << 4)])
 		_rua(cx, cz, o, out, r)
 	_luzes(c, o, tipo, bits, fav_g, out, r)
 	out.cel[0] = tipo

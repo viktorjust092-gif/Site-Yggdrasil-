@@ -4,6 +4,7 @@ extends Node3D
 ## O custo é fixo (uma chamada de desenho por tipo) e nada é criado ou destruído: só os buffers são reescritos, um tipo por quadro.
 
 const PASSO := 7.0              ## deslocamento da câmera que pede nova coleta (m)
+const POR_QUADRO := 4
 
 var kinds: Array[String] = []
 var node := {}                  ## tipo -> MultiMeshInstance3D
@@ -11,20 +12,27 @@ var at := {}                    ## tipo -> posição da última coleta
 var dirty := {}
 var _i := 0
 var count := {}
+var alcance := {}               ## tipo -> metros
+var _ant := Vector3.ZERO
+var _folga := 0.0               ## margem extra em alta velocidade: a coleta seguinte só vem alguns quadros depois
 
 func _ready() -> void:
 	process_priority = 890
-	for k: String in Kit.ALCANCE:
+	alcance.merge(Kit.ALCANCE)
+	alcance.merge(Flora.PERTO)
+	for k: String in alcance:
 		kinds.append(k)
+		var planta := Flora.PERTO.has(k)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = Kit.mesh[k]
+		mm.mesh = Props.mesh[k] if planta else Kit.mesh[k]
 		mm.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 3e3, 2e5))
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k in Kit.SOMBRA else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.set_instance_shader_parameter("alcance", Kit.ALCANCE[k])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k in Kit.SOMBRA or k in Flora.SOMBRA else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if planta: mi.set_instance_shader_parameter("faixa", Vector2(0.0, alcance[k]))
+		else: mi.set_instance_shader_parameter("alcance", alcance[k])
 		mi.visible = false
 		add_child(mi)
 		node[k] = mi
@@ -35,11 +43,13 @@ func _ready() -> void:
 
 func sujar() -> void: for k in kinds: dirty[k] = true
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if G.cam == null: return
 	var cp := G.cam.global_position
-	# no máximo dois tipos por quadro; depois de um salto da câmera, todos
-	var n := kinds.size() if at[kinds[0]].distance_to(cp) > 60.0 else 2
+	_folga = clampf(_ant.distance_to(cp) / maxf(dt, 0.001) * 0.3, 0.0, 18.0)
+	_ant = cp
+	# poucos tipos por quadro; depois de um salto da câmera, todos
+	var n := kinds.size() if at[kinds[0]].distance_to(cp) > 60.0 else POR_QUADRO
 	for q in kinds.size():
 		if n == 0: break
 		_i = (_i + 1) % kinds.size()
@@ -52,7 +62,7 @@ func _colher(k: String, cp: Vector3) -> void:
 	dirty[k] = false
 	at[k] = cp
 	var mi: MultiMeshInstance3D = node[k]
-	var r: float = Kit.ALCANCE[k] + PASSO
+	var r: float = alcance[k] + PASSO + _folga
 	var buf := PackedFloat32Array()
 	if G.opt.detail and cp.y < 160.0:
 		var c0 := Vector2i(roundi((cp.x - r) / 120.0), roundi((cp.z - r) / 120.0))

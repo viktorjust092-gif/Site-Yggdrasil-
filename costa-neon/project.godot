@@ -281,3 +281,7 @@ g_cam={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+g_pe={
+"type": "vec3",
+"value": Vector3(0, -1000, 0)
+}

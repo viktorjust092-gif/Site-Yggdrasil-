@@ -38,7 +38,11 @@ func _ready() -> void:
 	_far_gen(Vector2.ZERO)
 	_far_apply()
 
-func radius() -> int: return G.opt.radius
+## visto do alto o detalhe da rua não aparece: menos chunks montados
+func radius() -> int:
+	var r: int = G.opt.radius
+	return maxi(1, r - (2 if _alto > 420.0 else (1 if _alto > 210.0 else 0)))
+var _alto := 0.0
 
 func key_of(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x / MapData.CH), roundi(p.z / MapData.CH))
@@ -57,6 +61,8 @@ func _process(dt: float) -> void:
 		mask_dirty = false
 		mask_tex.update(mask)
 	var k := key_of(focus)
+	var y := focus.y - maxf(MapData.height(focus.x, focus.z), 0.0)
+	if absf(y - _alto) > 25.0: _alto = y
 	_scan -= dt
 	if k != center or _scan <= 0.0:
 		center = k

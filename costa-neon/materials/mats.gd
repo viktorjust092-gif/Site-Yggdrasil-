@@ -45,7 +45,9 @@ static func init() -> void:
 	m.far_road = _sh("far_road", {})
 	m.city = _sh("far_city", {})
 	m.city_far = _sh("far_city", {longe = true})
-	m.arvore = _sh("far_tree", {})
+	var folhas: TextureLayered = load("res://assets/leaves.png")
+	m.arvore = _sh("far_tree", {leaf_tex = folhas, mascara = true})
+	m.arvore_perto = _sh("far_tree", {leaf_tex = folhas, r_b = 520.0})
 	m.luzes = _sh("luzes", {})
 	m.luzes.render_priority = 4
 	_shore()
@@ -55,7 +57,8 @@ static func init() -> void:
 	m.kit = _sh("kit", {})
 	m.animal = _sh("animal", {})
 	m.bird = _sh("bird", {})
-	m.foliage = _sh("foliage", {})
+	m.relva = _sh("relva", {leaf_tex = folhas, noise_tex = tex.macro})
+	m.foliage = _sh("foliage", {leaf_tex = folhas})
 	m.car = _sh("car", {noise_tex = tex.macro, sign_tex = load("res://assets/signs.png")})
 	m.car_glass = _sh("car_glass", {})
 	m.car_glass.render_priority = 5
@@ -101,6 +104,9 @@ static func apply_quality(ultra: bool, wet: bool) -> void:
 	m.road.shader = load("res://shaders/road.gdshader" if ultra and wet else "res://shaders/road_lite.gdshader")
 	m.water.shader = load("res://shaders/water.gdshader" if ultra else "res://shaders/water_lite.gdshader")
 	for k: String in DETAIL: m[k].set_shader_parameter("detailed", ultra)
+	var medio := Flora.MEDIO if ultra else Flora.MEDIO_LEVE
+	m.foliage.set_shader_parameter("r_m", medio)
+	for k: String in ["arvore", "arvore_perto"]: m[k].set_shader_parameter("r_m", medio)
 	sky_mat.set_shader_parameter("detailed", ultra)
 
 static func emissive(c: Color, e := 1.0) -> StandardMaterial3D:

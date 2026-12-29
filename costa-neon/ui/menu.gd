@@ -271,6 +271,7 @@ func open_options(back: Callable) -> void:
 	_tog(grid, "Cor cinematográfica", "grade")
 	_cyc(grid, "Sombras", "shadows", [0, 1, 2], ["Desligadas", "Simples", "Completas"])
 	_cyc(grid, "Distância de blocos", "radius", [1, 2, 3, 4], ["120 m", "240 m", "360 m", "480 m"])
+	_cyc(grid, "Distância de visão", "vista", [0, 1, 2], ["Perto (5 km)", "Longe (16 km)", "Mapa inteiro"])
 	_sld(grid, "Escala 3D", "scale", 0.5, 1.0, 0.05)
 	_tog(grid, "Resolução dinâmica", "dynamic_res")
 	_tog(grid, "Controles de toque", "touch")

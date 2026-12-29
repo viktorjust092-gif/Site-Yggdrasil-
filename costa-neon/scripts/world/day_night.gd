@@ -109,7 +109,9 @@ func apply_quality() -> void:
 	env.adjustment_brightness = 1.0
 	_dyn = 1.0
 	_apply_scale()
-	env.fog_density = 0.80
+	# névoa: no mapa inteiro só clareia o horizonte; nas distâncias menores fecha antes do corte da câmera
+	env.fog_depth_end = G.alcance() * (0.8 if G.opt.vista == 2 else 0.94)
+	env.fog_density = [1.0, 0.95, 0.80][G.opt.vista]
 	update_sky()
 
 func _apply_scale() -> void:

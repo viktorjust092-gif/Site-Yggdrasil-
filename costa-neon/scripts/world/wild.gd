@@ -39,7 +39,7 @@ static func _color(p: Vector2, n: Vector3, h: float) -> Color:
 	var w := Color(0, 1, 0, 0)
 	match Terra.biome(p.x, p.y):
 		Terra.B.AREIA, Terra.B.MAR: w = Color(1, 0, 0, 0)
-		Terra.B.MATA: w = Color(0, 0.92, 0, 0.25)
+		Terra.B.MATA: w = Color(0, 0.46, 0, 0.26) # soma abaixo de 1 = chão sombreado pelas copas
 		Terra.B.ROCHA: w = Color(0, 0.22, 0, 0.9)
 		Terra.B.DESERTO: w = Color(0.62, 0.04, 0, 0.42)
 		Terra.B.LAVOURA: w = Color(0.10, 0.62, 0, 0.45)
@@ -54,6 +54,7 @@ static func _terrain(c: ChunkData) -> void:
 		for i in range(-1, n + 2): hs.append(Terra.height(c.o.x - 60.0 + i * 10.0, c.o.y - 60.0 + j * 10.0))
 	var g := c.ground
 	var base := g.v.size()
+	c.gb = base
 	var w := n + 3
 	for j in n + 1:
 		for i in n + 1:
@@ -202,49 +203,65 @@ static func _pylon(c: ChunkData, a: Vector3, la: Vector3, t: Vector2, bed: float
 # ---------------------------------------------------------------- vegetação
 static func _flora(c: ChunkData, air: bool) -> void:
 	if air: return
+	c.rng.seed = hash(Vector2i(c.cx * 131 + 7, c.cz * 57 - 3)) # sorteio próprio: Horizonte planta as mesmas árvores sem gerar o chunk
 	var r := c.rng
 	var bio := Terra.biome(c.o.x, c.o.y)
 	var town := Terra.nearest_town(c.o)
 	var urban: bool = c.o.distance_to(town.pos) < town.r * 150.0 + 420.0
-	if bio == Terra.B.LAVOURA and not urban and (c.cx * 5 + c.cz * 3) % 4 != 0: _crop(c)
-	var n: int = {Terra.B.MATA: 74, Terra.B.CAMPO: 34, Terra.B.LAVOURA: 9, Terra.B.ROCHA: 24, Terra.B.DESERTO: 26, Terra.B.AREIA: 24, Terra.B.MAR: 0, Terra.B.URBANO: 14, Terra.B.FAVELA: 0}[bio]
+	var frio := fmod(floorf(c.o.x / 960.0) + floorf(c.o.y / 960.0), 3.0) == 0.0 # manchas de pinhal
+	var n: int = {Terra.B.MATA: 165, Terra.B.CAMPO: 46, Terra.B.LAVOURA: 12, Terra.B.ROCHA: 26, Terra.B.DESERTO: 30, Terra.B.AREIA: 24, Terra.B.MAR: 0, Terra.B.URBANO: 18, Terra.B.FAVELA: 0}[bio]
 	for k in n:
 		var p := c.o + Vector2(r.randf_range(-60, 60), r.randf_range(-60, 60))
+		var q := r.randf()
+		var g := r.randf()
+		var b := Terra.biome(p.x, p.y)
+		if b == Terra.B.MAR: continue
 		var rd := Terra.road_at(p)
 		if rd.x < 13.0 or Terra.town_at(p) >= 0 or MapData.in_cap(p): continue
 		var y := Terra.height(p.x, p.y)
 		if y < -0.9: continue
 		var v := Vector3(p.x, y - 0.2, p.y)
-		var q := r.randf()
-		match Terra.biome(p.x, p.y):
+		match b:
 			Terra.B.MATA:
-				if q < 0.08: c.prop("bush", v, q * 90.0, r.randf_range(1.0, 2.2))
-				elif y > 90.0 or fmod(floorf(p.x / 400.0) + floorf(p.y / 400.0), 3.0) == 0.0: _solid(c, "pine", v, r.randf_range(0.8, 1.6))
-				elif q < 0.16: c.palm(v, 1.1)
-				else: _solid(c, "ftree", v, r.randf_range(1.0, 1.9))
+				if q < 0.10: c.prop("bush", v, g * TAU, r.randf_range(1.2, 2.4))
+				elif y > 130.0 or frio: _solid(c, "arau" if g < 0.28 else "pine", v, r.randf_range(0.85, 1.5))
+				elif q < 0.18: c.palm(v, 1.1)
+				elif q < 0.24: c.prop("banana", v, g * TAU, r.randf_range(0.9, 1.3))
+				else: _solid(c, "tree", v, r.randf_range(1.0, 1.9), c.florada(0.05))
+				# sub-bosque
+				if not c.buildings_only: for e in 5: _chao(c, ["fern", "monst", "fern", "fern", "monst"][e], p + Vector2(sin(q * 60.0 + e * 2.1), cos(g * 50.0 + e * 2.1)) * (1.2 + e * 1.1), 0.8 + fmod(q * 7.0 + e * 0.37, 1.0) * 0.9)
 			Terra.B.CAMPO, Terra.B.URBANO:
-				if q < 0.16: _solid(c, "ftree", v, r.randf_range(0.9, 1.5))
-				elif q < 0.30: c.prop("bush", v, q * 90.0, r.randf_range(0.8, 1.6))
-				elif q < 0.34: c.prop("rock", v, q * 90.0, r.randf_range(0.5, 1.6))
-				else: c.prop("grass", v + Vector3(0, 0.15, 0), q * 90.0, r.randf_range(0.9, 1.8))
+				if q < 0.17: _solid(c, "tree", v, r.randf_range(0.9, 1.5), c.florada(0.20))
+				elif q < 0.30: c.prop("bush", v, g * TAU, r.randf_range(0.8, 1.6))
+				elif q < 0.33: c.prop("rock", v, g * TAU, r.randf_range(0.5, 1.6))
+				elif q < 0.35: c.palm(v, 1.0)
+				elif not c.buildings_only:
+					for e in 3: _chao(c, "grass", p + Vector2(sin(g * 40.0 + e * 2.1), cos(g * 40.0 + e * 2.1)) * e * 0.7, 0.9 + fmod(q * 9.0 + e * 0.4, 1.0) * 0.9)
+					if q < 0.55: for e in 2: _chao(c, "flores", p + Vector2(cos(q * 90.0 + e), sin(q * 90.0 + e)) * (0.8 + e * 0.6), 0.9 + g * 0.5)
 			Terra.B.LAVOURA:
-				if q < 0.4: _solid(c, "ftree", v, 1.2)
-				else: c.prop("hay", v + Vector3(0, 0.15, 0), q * 90.0)
+				if q < 0.4: _solid(c, "tree", v, 1.2, c.florada(0.10))
+				else: c.prop("hay", v + Vector3(0, 0.15, 0), g * TAU)
 			Terra.B.ROCHA:
-				if q < 0.62: c.prop("rock", v, q * 90.0, r.randf_range(0.8, 3.6))
+				if q < 0.55: c.prop("rock", v, g * TAU, r.randf_range(0.8, 3.6))
 				elif y < 420.0: _solid(c, "pine", v, r.randf_range(0.6, 1.2))
 			Terra.B.DESERTO:
-				if q < 0.42: _solid(c, "cactus", v, r.randf_range(0.7, 1.5))
-				elif q < 0.65: c.prop("rock", v, q * 90.0, r.randf_range(0.6, 2.8))
-				else: c.prop("grass", v + Vector3(0, 0.15, 0), q * 90.0, 1.0)
+				if q < 0.34: _solid(c, "cactus", v, r.randf_range(0.7, 1.5))
+				elif q < 0.55: c.prop("rock", v, g * TAU, r.randf_range(0.6, 2.8))
+				else: c.prop("seco", v + Vector3(0, 0.12, 0), g * TAU, r.randf_range(0.7, 1.5))
 			Terra.B.AREIA:
 				var s := Terra.shore(p.x, p.y)
 				if s < -26.0: c.palm(v, 1.05)
-				elif urban and q < 0.7: c.prop("umbrella", v + Vector3(0, 0.12, 0), q * 90.0)
-				elif q > 0.86: c.prop("rock", v, q * 90.0, r.randf_range(0.5, 1.7))
+				elif urban and q < 0.7: c.prop("umbrella", v + Vector3(0, 0.12, 0), g * TAU)
+				elif q > 0.86: c.prop("rock", v, g * TAU, r.randf_range(0.5, 1.7))
+	if bio == Terra.B.LAVOURA and not urban and not c.buildings_only and (c.cx * 5 + c.cz * 3) % 4 != 0: _crop(c)
 
-static func _solid(c: ChunkData, k: String, v: Vector3, s: float) -> void:
-	c.prop(k, v, c.rng.randf() * TAU, s)
+## planta baixa que segue o relevo no ponto exato
+static func _chao(c: ChunkData, k: String, p: Vector2, s: float) -> void:
+	if Terra.road_at(p).x < 11.0: return
+	c.prop(k, Vector3(p.x, Terra.height(p.x, p.y) - 0.06, p.y), s * 40.0, s)
+
+static func _solid(c: ChunkData, k: String, v: Vector3, s: float, flor := 0.0) -> void:
+	c.prop(k, v, c.rng.randf() * TAU, s, Color(c.rng.randf(), flor, 0, 1))
 	c.cols.append([v + Vector3(0, 1.5, 0), Vector3(0.6 * s, 3.4, 0.6 * s), 0.0, 1])
 
 static func _crop(c: ChunkData) -> void:

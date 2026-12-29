@@ -16,7 +16,7 @@ func _ready() -> void:
 	_tower()
 	_ramps()
 
-func _add(mesh: Mesh, p: Vector3, yaw := 0.0, parent: Node = self, vis := 1500.0) -> MeshInstance3D:
+func _add(mesh: Mesh, p: Vector3, yaw := 0.0, parent: Node = self, vis := 8000.0) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
 	m.position = p
@@ -101,7 +101,7 @@ func _pier() -> void:
 	c.col = Color(0.3, 0.3, 0.35)
 	for k in 4: c.tube(Vector3(cos(k * PI / 2), -1.2, sin(k * PI / 2)), Vector3(cos(k * PI / 2), 0.2, sin(k * PI / 2)), 0.05, 0.05, 4)
 	var cm := c.commit(Mats.m.prop)
-	for k in 12: cabins.append(_add(cm, Vector3.ZERO, 0.0, self, 500.0))
+	for k in 12: cabins.append(_add(cm, Vector3.ZERO, 0.0, self, 1500.0))
 	var hl := MeshInstance3D.new()
 	hl.mesh = Props.mesh.bquad
 	hl.material_override = Mats.m.halo.duplicate()

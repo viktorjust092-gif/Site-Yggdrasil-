@@ -9,12 +9,6 @@ static func init() -> void:
 	mesh.cyl = _unit_cyl()
 	mesh.casa = _casa()
 	mesh.ponto = _quad_xy()
-	mesh.copa = _copa()
-	mesh.palm = _palm(14, 6, true)
-	mesh.palm_lo = _palm(10, 3, false)
-	mesh.tree = _tree(1)
-	mesh.tree_lo = _tree(0)
-	mesh.bush = _bush()
 	mesh.lamp = _lamp()
 	mesh.signal = _signal()
 	mesh.cone_beam = _cone_beam(16)
@@ -26,69 +20,67 @@ static func init() -> void:
 	mesh.roof1 = _roof1()
 	mesh.poste = _poste()
 	mesh.rock = _rock()
-	mesh.pine = _pine(8, 4)
-	mesh.pine_lo = _pine(5, 2)
 	mesh.cactus = _cactus()
-	mesh.grass = _blades(7, 0.55, 0.5, Color(0.17, 0.30, 0.07), Color(0.50, 0.52, 0.18))
-	mesh.corn = _blades(16, 2.2, 1.9, Color(0.10, 0.27, 0.05), Color(0.62, 0.58, 0.16))
-	mesh.cane = _blades(18, 2.7, 1.9, Color(0.20, 0.34, 0.10), Color(0.42, 0.55, 0.22))
+	Flora.init(mesh)
 	mesh.hay = _hay()
 	mesh.fence = _fence()
 
-static func _pine(k: int, lv: int) -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.25, 0.17, 0.11)
-	b.tube(Vector3.ZERO, Vector3(0, 2.4, 0), 0.24, 0.18, 5, false)
-	b.u2 = Vector2(0.3, 0)
-	for q in lv:
-		var t := float(q) / lv
-		var y := 1.7 + t * 6.0
-		b.col = Color(0.05, 0.17, 0.08).lerp(Color(0.12, 0.29, 0.11), t)
-		b.tube(Vector3(0, y, 0), Vector3(0, y + (3.4 if lv > 2 else 5.4), 0), 2.2 * (1.0 - t * 0.72), 0.04, k, true)
-	return b.commit(Mats.m.foliage)
-
 static func _cactus() -> ArrayMesh:
 	var b := MB.new()
-	b.col = Color(0.16, 0.34, 0.16)
-	b.tube(Vector3.ZERO, Vector3(0, 3.4, 0), 0.27, 0.22, 8)
-	b.ball(Vector3(0, 3.4, 0), Vector3(0.22, 0.2, 0.22), 8, 4)
+	_nervura(b, PackedVector3Array([Vector3.ZERO, Vector3(0, 0.3, 0), Vector3(0, 1.6, 0), Vector3(0, 2.9, 0), Vector3(0, 3.35, 0), Vector3(0, 3.55, 0)]), [0.22, 0.27, 0.29, 0.27, 0.19, 0.03], 9)
 	for s: float in [-1.0, 1.0]:
 		var y := 1.5 + s * 0.3
-		b.tube(Vector3(0, y, 0), Vector3(s * 0.8, y + 0.1, 0), 0.15, 0.15, 6)
-		b.tube(Vector3(s * 0.8, y, 0), Vector3(s * 0.8, y + 1.2, 0), 0.16, 0.13, 6)
-		b.ball(Vector3(s * 0.8, y + 1.2, 0), Vector3.ONE * 0.13, 6, 3)
+		_nervura(b, PackedVector3Array([Vector3(s * 0.15, y - 0.05, 0), Vector3(s * 0.55, y, 0), Vector3(s * 0.80, y + 0.20, 0), Vector3(s * 0.84, y + 0.6, 0), Vector3(s * 0.84, y + 1.25, 0), Vector3(s * 0.84, y + 1.42, 0)]), [0.13, 0.15, 0.165, 0.165, 0.13, 0.02], 7)
+	b.u2 = Vector2.ZERO
+	b.col = Color(0.82, 0.20, 0.42)
+	for q in 5: b.ball(Vector3(cos(q * 1.26) * 0.10, 3.52, sin(q * 1.26) * 0.10), Vector3(0.05, 0.09, 0.05), 5, 3)
 	return _p(b)
 
-## tufo de lâminas cruzadas; serve de capim, milho e cana
-static func _blades(n: int, h: float, w: float, c0: Color, c1: Color) -> ArrayMesh:
-	var b := MB.new()
-	for q in n:
-		var a := q * 2.39996
-		var d := Vector3(cos(a), 0, sin(a))
-		var o := Vector3((float(q) / n - 0.5) * w * 1.9 if h > 1.0 else d.x * w * 0.3, 0, d.z * 0.3)
-		var s := Vector3(-d.z, 0, d.x) * (0.05 + h * 0.035)
-		var hh := h * (0.75 + 0.25 * sin(q * 5.1))
-		b.u2 = Vector2.ZERO
-		b.col = c0
-		var i := b.vert(o - s, Vector3(d.x, 0.8, d.z).normalized())
-		b.vert(o + s, Vector3(d.x, 0.8, d.z).normalized())
-		b.u2 = Vector2(0.5, 0)
-		b.col = c1
-		b.vert(o + d * h * 0.28 + Vector3(0, hh, 0), Vector3(d.x, 0.8, d.z).normalized())
-		b.tri_i(i, i + 1, i + 2)
-	return b.commit(Mats.m.foliage)
+## caule com gomos: anéis em estrela, claros na crista e escuros no sulco
+static func _nervura(b: MB, eixo: PackedVector3Array, raio: Array, g: int) -> void:
+	var rs := []
+	for i in eixo.size():
+		var d := (eixo[mini(i + 1, eixo.size() - 1)] - eixo[maxi(i - 1, 0)]).normalized()
+		var s := d.cross(Vector3.BACK).normalized()
+		var t := s.cross(d)
+		var an := PackedVector3Array()
+		for q in g * 2:
+			var a := TAU * q / (g * 2)
+			var r: float = raio[i] * (1.0 if q % 2 == 0 else 0.76)
+			an.append(eixo[i] + (s * cos(a) + t * sin(a)) * r)
+		rs.append(an)
+	var i0 := b.v.size()
+	b.col = Color(0.17, 0.30, 0.15)
+	b.loft(rs, true, false)
+	for i in range(i0, b.v.size()): b.c[i] = Color(0.27, 0.40, 0.21) if (i - i0) % 2 == 0 else Color(0.095, 0.185, 0.085)
 
 static func _hay() -> ArrayMesh:
 	var b := MB.new()
-	b.col = Color(0.72, 0.56, 0.22)
-	b.tube(Vector3(-0.75, 0.8, 0), Vector3(0.75, 0.8, 0), 0.82, 0.82, 12)
+	b.col = MB.mat(Color(0.66, 0.50, 0.20), MB.FOLHAGEM)
+	b.tube(Vector3(-0.75, 0.8, 0), Vector3(0.75, 0.8, 0), 0.82, 0.82, 16, false)
+	for s: float in [-1.0, 1.0]: # rolo enrolado: espiral marcada na tampa
+		for q in 5:
+			b.col = MB.mat(Color(0.66, 0.50, 0.20) * (1.0 if q % 2 == 0 else 0.72), MB.FOLHAGEM)
+			var r0 := 0.82 - q * 0.164
+			var a := _disco(s * 0.75, r0)
+			var c := _disco(s * (0.75 + (0.02 if q % 2 == 0 else -0.01)), maxf(r0 - 0.164, 0.004))
+			for k in 16: b.quad(a[k], a[(k + 1) % 16], c[(k + 1) % 16], c[k], Vector3(s, 0, 0))
+	b.col = Color(0.85, 0.80, 0.68)
+	for x: float in [-0.45, 0.0, 0.45]: b.tube(Vector3(x - 0.012, 0.8, 0), Vector3(x + 0.012, 0.8, 0), 0.828, 0.828, 16, false)
 	return _p(b)
+
+static func _disco(x: float, r: float) -> PackedVector3Array:
+	var o := PackedVector3Array()
+	for q in 16: o.append(Vector3(x, 0.8 + sin(TAU * q / 16.0) * r, cos(TAU * q / 16.0) * r))
+	return o
 
 static func _fence() -> ArrayMesh:
 	var b := MB.new()
-	b.col = Color(0.42, 0.30, 0.20)
-	for x: float in [-3.0, 0.0, 3.0]: b.box(Vector3(x, 0.6, 0), Vector3(0.15, 1.3, 0.15))
-	for y: float in [0.55, 1.0]: b.box(Vector3(0, y, 0), Vector3(8.0, 0.11, 0.06))
+	b.col = MB.mat(Color(0.42, 0.31, 0.21), MB.MADEIRA)
+	for x: float in [-3.0, 0.0, 3.0]:
+		b.box(Vector3(x, 0.6, 0), Vector3(0.15, 1.3, 0.15))
+		b.box(Vector3(x, 1.27, 0), Vector3(0.18, 0.05, 0.18))
+	for y: float in [0.38, 0.72, 1.06]: b.box(Vector3(0, y, 0.09), Vector3(8.0, 0.13, 0.04))
 	return _p(b)
 
 static func _p(b: MB) -> ArrayMesh: return b.commit(Mats.m.prop)
@@ -135,24 +127,6 @@ static func _quad_xy() -> ArrayMesh:
 	b.quad(Vector3(-0.5, -0.5, 0), Vector3(0.5, -0.5, 0), Vector3(0.5, 0.5, 0), Vector3(-0.5, 0.5, 0), Vector3.BACK, true)
 	return b.commit(null)
 
-## árvore e palmeira no mesmo desenho; UV2.x escolhe qual aparece
-static func _copa() -> ArrayMesh:
-	var b := MB.new()
-	b.u2 = Vector2(0, 0)
-	b.tube(Vector3.ZERO, Vector3(0, 3.0, 0), 0.20, 0.16, 3, false)
-	b.ball(Vector3(0, 4.9, 0), Vector3(2.7, 2.1, 2.7), 6, 4)
-	b.u2 = Vector2(1, 0)
-	b.tube(Vector3.ZERO, Vector3(1.1, 7.5, 0), 0.22, 0.12, 3, false)
-	for k in 7:
-		var a := TAU * k / 7.0
-		var d := Vector3(cos(a), 0, sin(a))
-		var l := Vector3(-d.z, 0, d.x) * 0.45
-		var o := Vector3(1.1, 7.45, 0)
-		var m := o + d * 1.9 + Vector3(0, 0.55, 0)
-		b.tri(o, m - l, m + l, (Vector3.UP * 2.0 + d).normalized())
-		b.tri(m - l, m + l, o + d * 3.6 - Vector3(0, 1.0, 0), (Vector3.UP + d).normalized())
-	return b.commit(null)
-
 static func _unit_cyl() -> ArrayMesh:
 	var b := MB.new()
 	b.u2 = Vector2(1, 0)
@@ -168,61 +142,6 @@ static func _unit_cyl() -> ArrayMesh:
 		b.tri(Vector3(0, 0.5, 0), d0 * 0.5 + Vector3(0, 0.5, 0), d1 * 0.5 + Vector3(0, 0.5, 0), Vector3.UP)
 	return b.commit(Mats.m.facade)
 
-static func _palm(fronds: int, seg: int, leaflets: bool) -> ArrayMesh:
-	var b := MB.new()
-	var H := 7.4
-	var bend := 1.1
-	var rs := []
-	var kk := 6 if leaflets else 4
-	var trn := 7 if leaflets else 4
-	for i in trn:
-		var t := float(i) / (trn - 1)
-		var r := lerpf(0.25, 0.13, t) * (1.35 if i == 0 else 1.0) + (0.02 if i % 2 == 0 else 0.0)
-		rs.append(MB.ring(Vector3(bend * t * t, H * t, 0), r, r, kk))
-	b.col = Color(0.36, 0.28, 0.20)
-	b.loft(rs, true, false)
-	var top := Vector3(bend, H, 0)
-	if leaflets:
-		b.col = Color(0.32, 0.20, 0.08)
-		for q in 4:
-			var a := TAU * q / 4.0 + 0.4
-			b.ball(top + Vector3(cos(a) * 0.24, -0.28, sin(a) * 0.24), Vector3(0.15, 0.17, 0.15), 5, 3)
-	for f in fronds:
-		var a := TAU * f / fronds + (f % 3) * 0.13
-		var up := 0.75 if f % 3 == 0 else (0.35 if f % 3 == 1 else -0.05)
-		var L := 4.3 - (f % 3) * 0.3
-		var d := Vector3(cos(a), 0, sin(a))
-		var side := Vector3(-d.z, 0, d.x)
-		var prev := top
-		var pw := 0.12
-		for s in range(1, seg + 1):
-			var t := float(s) / seg
-			var pt := top + d * L * t * (1.0 - 0.12 * t) + Vector3.UP * (up * 2.6 * t - (1.7 + up * 0.9) * t * t * 1.35)
-			var w := sin(minf(t * 1.15 + 0.12, 1.0) * PI) * 0.80 + 0.06
-			var droop := Vector3.UP * -0.34 * w
-			var g := lerpf(0.0, 1.0, t)
-			b.col = Color(0.10, 0.27, 0.07).lerp(Color(0.33, 0.47, 0.13), g)
-			var nn := ((pt - prev).cross(side)).normalized()
-			if nn.y < 0.0: nn = -nn
-			if leaflets:
-				# folíolos: dois triângulos por lado e segmento, recorte geométrico sem alpha
-				for sg: float in [-1.0, 1.0]:
-					for e in 2:
-						var p0 := prev.lerp(pt, e * 0.5)
-						var p1 := prev.lerp(pt, e * 0.5 + 0.56)
-						var tip := p0.lerp(p1, 1.0) + side * sg * w * 1.25 + droop + (pt - prev) * 0.55
-						b.u2 = Vector2(t * 0.6, 0); var i := b.vert(p0, nn); b.vert(p1, nn)
-						b.u2 = Vector2(t, 0); b.vert(tip, (nn + side * sg * 0.4).normalized())
-						b.tri_i(i, i + 1, i + 2)
-			else:
-				b.u2 = Vector2(t, 0)
-				for sg: float in [-1.0, 1.0]:
-					b.quad(prev, pt, pt + side * sg * w * 0.85 + droop * 0.8, prev + side * sg * pw * 0.85 + droop * 0.6, nn)
-			prev = pt
-			pw = w
-	b.u2 = Vector2.ZERO
-	return b.commit(Mats.m.foliage)
-
 static func _blob(b: MB, ce: Vector3, r: float, k: int, m: int, sd: float) -> void:
 	var rs := []
 	for i in m + 1:
@@ -234,57 +153,68 @@ static func _blob(b: MB, ce: Vector3, r: float, k: int, m: int, sd: float) -> vo
 		rs.append(rr)
 	b.loft(rs, true, false)
 
-static func _tree(d: int) -> ArrayMesh:
-	var b := MB.new()
-	b.col = Color(0.27, 0.19, 0.13)
-	b.tube(Vector3.ZERO, Vector3(0.15, 3.2, 0), 0.24, 0.14, 6 if d else 4, false)
-	b.u2 = Vector2(0.45, 0)
-	b.col = Color(0.12, 0.28, 0.07)
-	_blob(b, Vector3(0.2, 4.6, 0), 2.1, 9 if d else 6, 6 if d else 4, 1.0)
-	b.col = Color(0.18, 0.36, 0.09)
-	_blob(b, Vector3(1.2, 5.3, 0.6), 1.35, 8 if d else 5, 5 if d else 3, 2.3)
-	if d:
-		b.col = Color(0.15, 0.33, 0.08)
-		_blob(b, Vector3(-0.9, 4.2, 0.9), 1.3, 7, 5, 4.0)
-		_blob(b, Vector3(-0.3, 5.7, -0.7), 1.2, 7, 5, 5.0)
-	return b.commit(Mats.m.foliage)
-
-static func _bush() -> ArrayMesh:
-	var b := MB.new()
-	b.u2 = Vector2(0.2, 0)
-	b.col = Color(0.13, 0.31, 0.08)
-	_blob(b, Vector3(0, 0.35, 0), 0.75, 7, 4, 0.7)
-	b.col = Color(0.85, 0.14, 0.42)
-	for q in 6:
-		var a := TAU * q / 6.0
-		b.ball(Vector3(cos(a) * 0.6, 0.55 + 0.2 * sin(q * 2.0), sin(a) * 0.6), Vector3.ONE * 0.10, 4, 2)
-	return b.commit(Mats.m.foliage)
-
 static func _lamp() -> ArrayMesh:
 	var b := MB.new() # braço aponta para -Z
-	b.col = Color(0.10, 0.11, 0.13)
-	b.tube(Vector3.ZERO, Vector3(0, 0.5, 0), 0.16, 0.12, 6)
-	b.tube(Vector3(0, 0.5, 0), Vector3(0, 7.0, 0), 0.085, 0.06, 5, false)
-	b.tube(Vector3(0, 7.0, 0), Vector3(0, 7.5, -1.0), 0.055, 0.05, 5, false)
-	b.tube(Vector3(0, 7.5, -1.0), Vector3(0, 7.45, -2.3), 0.05, 0.05, 5, false)
-	b.box(Vector3(0, 7.45, -2.4), Vector3(0.34, 0.12, 0.8))
-	b.u2 = Vector2(1.6, 0); b.col = Color(1.0, 0.78, 0.46)
-	b.box(Vector3(0, 7.37, -2.4), Vector3(0.26, 0.06, 0.66))
+	b.col = Color(0.115, 0.125, 0.145)
+	var rs := []
+	for q: Array in [[0.0, 0.21], [0.05, 0.21], [0.07, 0.165], [0.85, 0.145], [0.92, 0.10], [3.2, 0.085], [3.24, 0.10], [3.34, 0.10], [3.38, 0.082], [6.6, 0.062]]: rs.append(MB.ring(Vector3(0, q[0], 0), q[1], q[1], 8))
+	b.loft(rs, true, false)
+	var p := Vector3(0, 6.55, 0)
+	for q in 5: # pescoço de ganso
+		var t := (q + 1) / 5.0
+		var z := Vector3(0, 6.55 + 1.02 * sin(t * PI * 0.5), -2.2 * (1.0 - cos(t * PI * 0.5)) - 0.1 * t)
+		b.tube(p, z, 0.058 - 0.004 * q, 0.054 - 0.004 * q, 6, false)
+		p = z
+	b.tube(Vector3(0, 6.0, 0), Vector3(0, 7.15, -0.62), 0.018, 0.018, 4, false)
+	b.box(Vector3(0, 0.50, 0.150), Vector3(0.13, 0.30, 0.03))
+	b.loft([_casco(7.62, 0.10, 0.36), _casco(7.58, 0.15, 0.44), _casco(7.49, 0.17, 0.46)], true, true)
+	b.u2 = Vector2(1.6, 0)
+	b.col = Color(1.0, 0.78, 0.46)
+	b.loft([_casco(7.49, 0.13, 0.38), _casco(7.445, 0.10, 0.33)], true, true)
 	return _p(b)
+
+## contorno da luminária na altura y
+static func _casco(y: float, rx: float, rz: float) -> PackedVector3Array: return MB.ring(Vector3(0, y, -2.48), rx, rz, 10)
 
 static func _signal() -> ArrayMesh:
 	var b := MB.new()
-	b.col = Color(0.12, 0.12, 0.14)
-	b.tube(Vector3.ZERO, Vector3(0, 5.6, 0), 0.11, 0.08, 6)
-	b.tube(Vector3(0, 5.5, 0), Vector3(0, 5.7, -4.6), 0.07, 0.05, 5)
+	b.col = Color(0.135, 0.14, 0.16)
+	var rs := []
+	for q: Array in [[0.0, 0.20], [0.04, 0.20], [0.06, 0.13], [0.9, 0.12], [0.94, 0.10], [5.6, 0.075]]: rs.append(MB.ring(Vector3(0, q[0], 0), q[1], q[1], 8))
+	b.loft(rs)
+	b.tube(Vector3(0, 5.35, 0), Vector3(0, 5.72, -1.4), 0.065, 0.058, 6, false)
+	b.tube(Vector3(0, 5.72, -1.4), Vector3(0, 5.80, -4.75), 0.058, 0.045, 6)
 	for z: float in [-4.4, -0.4]:
-		var y := 5.1 if z < -1.0 else 3.4
-		b.u2 = Vector2.ZERO; b.col = Color(0.05, 0.05, 0.055)
-		b.box(Vector3(0, y, z), Vector3(0.28, 1.05, 0.34))
+		var y := 5.02 if z < -1.0 else 3.4
+		b.u2 = Vector2.ZERO
+		b.col = Color(0.04, 0.04, 0.045)
+		b.box(Vector3(0, y, z), Vector3(0.24, 1.04, 0.33))
+		b.box(Vector3(0, y, z), Vector3(0.03, 1.30, 0.58))                         # anteparo com borda clara
+		b.col = Color(0.78, 0.74, 0.62)
+		for s: float in [-1.0, 1.0]:
+			b.box(Vector3(0, y, z + s * 0.285), Vector3(0.036, 1.30, 0.02))
+			b.box(Vector3(0, y + s * 0.645, z), Vector3(0.036, 0.02, 0.58))
+		b.col = Color(0.135, 0.14, 0.16)
+		if z < -1.0: b.tube(Vector3(0, y + 0.5, z), Vector3(0, 5.8, z), 0.03, 0.03, 5)
+		else: for s: float in [-0.38, 0.38]: b.box(Vector3(0, y + s, z * 0.45), Vector3(0.05, 0.05, 0.34))
 		var cs := [Color(1, 0.06, 0.04), Color(1, 0.62, 0.05), Color(0.08, 1, 0.35)]
 		for k in 3:
-			b.col = cs[k]; b.u2 = Vector2(0, k + 1)
-			for x: float in [-0.15, 0.15]: b.ball(Vector3(x, y + 0.32 - k * 0.32, z), Vector3(0.05, 0.12, 0.12), 6, 3)
+			var o := Vector3(0, y + 0.32 - k * 0.32, z)
+			for x: float in [-1.0, 1.0]:
+				b.u2 = Vector2.ZERO
+				b.col = Color(0.03, 0.03, 0.035)
+				var l := Vector3(x * 0.20, 0, 0)
+				var m := o + Vector3(x * 0.12, 0, 0)
+				for q in 6: # pala
+					var a0 := lerpf(-0.15, PI + 0.15, q / 6.0)
+					var a1 := lerpf(-0.15, PI + 0.15, (q + 1) / 6.0)
+					var p0 := Vector3(0, sin(a0), cos(a0)) * 0.142
+					var p1 := Vector3(0, sin(a1), cos(a1)) * 0.142
+					var nn := Vector3(0, sin((a0 + a1) * 0.5), cos((a0 + a1) * 0.5))
+					for f: float in [-1.0, 1.0]: b.quad(m + p0, m + p1, m + p1 + l, m + p0 + l, nn * f)
+				b.col = cs[k]
+				b.u2 = Vector2(0, k + 1)
+				b.ball(o + Vector3(x * 0.122, 0, 0), Vector3(0.035, 0.122, 0.122), 10, 5)
 	return _p(b)
 
 ## cone unitário: origem em 0, aponta para -Y, raio 1 e altura 1, com a base fechada
@@ -403,6 +333,8 @@ static func _poste() -> ArrayMesh:
 
 static func _rock() -> ArrayMesh:
 	var b := MB.new()
-	b.col = Color(0.30, 0.27, 0.24)
-	_blob(b, Vector3(0, 0.2, 0), 1.0, 7, 4, 3.0)
+	b.col = MB.mat(Color(0.36, 0.325, 0.29), MB.ROCHA)
+	_blob(b, Vector3(0, 0.2, 0), 1.0, 11, 7, 3.0)
+	_blob(b, Vector3(0.78, 0.02, 0.35), 0.48, 8, 5, 5.0)
 	return _p(b)
+
