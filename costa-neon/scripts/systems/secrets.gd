@@ -244,10 +244,11 @@ func _monster_tick(dt: float) -> void:
 	var pl: Player = G.player
 	var pp := pl.global_position
 	var sd := MapData.shore_d(Vector2(pp.x, pp.z))
-	var deep := sd > 235.0
+	var deep := sd > 235.0 and pp.y < 14.0 # quem passa voando alto não chama o bicho
+	if pp.y > 22.0: _deep_t = 0.0
 	_retreat = maxf(_retreat - dt, 0.0)
 	_deep_t = _deep_t + dt if deep else maxf(_deep_t - dt * 2.0, 0.0)
-	var want := (force_monster and sd > 90.0) or (_deep_t > 6.0 and _retreat <= 0.0)
+	var want := (force_monster and sd > 90.0 and pp.y < 30.0) or (_deep_t > 6.0 and _retreat <= 0.0)
 	if want and monster_on <= 0.0 and _retreat <= 0.0:
 		monster_hp = 1600.0
 		monster_t = randf() * TAU

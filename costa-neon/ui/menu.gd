@@ -281,6 +281,7 @@ func open_options(back: Callable) -> void:
 	_sld(grid, "Força do volante", "steer_k", 0.5, 1.6, 0.05)
 	_tog(grid, "Estabilidade nos carros", "assist")
 	_tog(grid, "Inverter eixo Y", "invert_y")
+	_cyc(grid, "Manche do avião", "manche_inv", [false, true], ["Para cima sobe", "Puxar sobe"])
 	_sld(grid, "Volume geral", "volume", 0.0, 1.0, 0.05)
 	_sld(grid, "Volume da música", "music", 0.0, 1.0, 0.05)
 	_sld(grid, "Minutos por dia", "day_minutes", 6.0, 60.0, 2.0)
@@ -348,7 +349,7 @@ func open_controls(back: Callable) -> void:
 	g.add_theme_constant_override("h_separation", 24)
 	v.add_child(g)
 	for q: Array in [["W A S D", "Andar / dirigir"], ["Mouse", "Câmera"], ["Shift", "Correr"], ["Espaço", "Pular / freio / subir"], ["C ou Ctrl", "Agachar / descer"], ["Botão direito", "Mirar"], ["Botão esquerdo", "Atirar / socar"], ["R", "Recarregar"], ["1 a 8", "Categoria de arma"], ["Roda / G", "Trocar / arsenal"], ["E ou F", "Entrar, sair, interagir"],
-		["H", "Buzina ou sirene"], ["Q", "Trocar rádio"], ["L", "Faróis"], ["M ou Tab", "Mapa com GPS"], ["F1", "Controles de toque"], ["F2", "Ultra / Leve"], ["F3", "FPS e RAM"], ["Esc", "Pausa"]]:
+		["H", "Buzina ou sirene"], ["T", "Trocar rádio"], ["V", "Trocar câmera"], ["L", "Faróis"], ["M ou Tab", "Mapa com GPS"], ["F1", "Controles de toque"], ["F2", "Ultra / Leve"], ["F3", "FPS e RAM"], ["Esc", "Pausa"]]:
 		g.add_child(UI.label(q[0], 19, UI.CYAN, true))
 		g.add_child(UI.label(q[1], 19))
 	v.add_child(UI.label("No toque: joystick à esquerda, arraste à direita para olhar, botões mudam ao entrar em um veículo.", 17, UI.DIM))
@@ -495,7 +496,14 @@ func _draw_map(m: Control) -> void:
 		for q: Array in [["Praia do Flamingo", 1060, -120], ["Centro Prisma", 60, -110], ["Porto Ferrugem", 0, 900], ["Jardim Tucano", -700, 260], ["Morro do Sussurro", -480, -480], ["Orla Flamingo", 800, 520], ["Parque das Garças", 480, -190], ["Farol", 905, -985]]: lab.call(Vector2(q[1], q[2]), q[0], 15, UI.WHITE)
 	else: lab.call(Vector2(0, -900), "Gangster City (capital)", 20, UI.PINK)
 	for t: Dictionary in Terra.towns: lab.call(t.pos - Vector2(0, t.r * 120.0 + 60.0), t.nome, 17 if _mz < 0.1 else 22, UI.WHITE)
-	lab.call(Terra.AIR.get_center() - Vector2(0, 320), "Aeroporto", 15, UI.CYAN)
+	for i in Terra.airs.size():
+		var a: Dictionary = Terra.airs[i]
+		var grande: bool = a.t < 0
+		if not grande and _mz < 0.035: continue
+		var o: Vector2 = to.call(Vector3(a.r.get_center().x, 0, a.r.get_center().y))
+		if not Rect2(Vector2.ZERO, m.size).grow(40).has_point(o): continue
+		UI.plane_icon(m, o, 11.0 if grande else 8.0)
+		UI.text(m, o + Vector2(-140, 28), String(a.nome).trim_prefix("Aeroporto ") if grande else "Aeroclube", 15 if grande else 13, UI.CYAN, HORIZONTAL_ALIGNMENT_CENTER, 280)
 	lab.call(Wild.VULCAO, "Vulcão", 15, Color("ff9a5a"))
 	if _mz > 0.07:
 		for e: Array in Places.LIST:

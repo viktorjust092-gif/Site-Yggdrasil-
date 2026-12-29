@@ -29,7 +29,10 @@ var _coyote := 0.0
 var _vy := 0.0
 var _kick := 0.0
 var _steer := 0.0
-var cam_mode := 0             ## 0 perto, 1 longe, 2 capô
+var cam_mode := 0             ## 0 perto, 1 longe, 2 capô ou cabine, 3 ponta da asa
+var _orb := Vector2.ZERO      ## olhar em volta dentro da aeronave
+var _cb := Basis.IDENTITY     ## orientação amortecida da câmera de voo
+var rastro: Rastro
 var _cam_off := Vector2.ZERO
 var _drift_t := 0.0
 var _drift_a := 0.0
@@ -103,6 +106,8 @@ func _ready() -> void:
 	cam.near = 0.12
 	cam.far = 52000.0
 	arm.add_child(cam)
+	rastro = Rastro.new()
+	add_child(rastro)
 
 func apply_look() -> void:
 	vis.apply_style(G.style)
@@ -127,6 +132,10 @@ func place(p: Vector3, y := 0.0) -> void:
 func look(d: Vector2) -> void:
 	if locked: return
 	var s: float = 0.0042 * G.opt.sens * ((0.55 if not weapons.w().has("zoom") else weapons.w().zoom / 75.0) if aiming else 1.0)
+	if vehicle and vehicle.is_air:
+		_orb = Vector2(wrapf(_orb.x - d.x * s, -PI, PI), clampf(_orb.y - d.y * s * (-1.0 if G.opt.invert_y else 1.0), -1.1, 1.2))
+		last_look = G.time
+		return
 	yaw = wrapf(yaw - d.x * s, -PI, PI)
 	pitch = clampf(pitch - d.y * s * (-1.0 if G.opt.invert_y else 1.0), -1.25, 0.85)
 	last_look = G.time
@@ -146,8 +155,9 @@ func _process(dt: float) -> void:
 		if Input.is_action_just_pressed("weapon_%d" % (i + 1)): weapons.select_slot(i)
 	if Input.is_action_just_pressed("arsenal") and not dead: G.places.arsenal()
 	if Input.is_action_just_pressed("camera") and vehicle:
-		cam_mode = (cam_mode + 1) % (3 if not vehicle.is_air else 2)
-		G.hint.emit(["Câmera próxima", "Câmera distante", "Câmera no capô"][cam_mode])
+		cam_mode = (cam_mode + 1) % (3 if not vehicle.is_air or vehicle.spec.has("heli") else 4)
+		_orb = Vector2.ZERO
+		G.hint.emit(["Câmera próxima", "Câmera distante", "Câmera no capô" if not vehicle.is_air else "Dentro da cabine", "Câmera na asa"][cam_mode])
 	if not dead and not locked:
 		if Input.is_action_just_pressed("reload"): weapons.start_reload()
 		_prompt_t -= dt
@@ -158,7 +168,8 @@ func _process(dt: float) -> void:
 	_enter_t -= dt
 	_hurt_t += dt
 	if _hurt_t > 7.0 and hp < 50.0 and not dead: hp = minf(50.0, hp + dt * 4.0)
-	_camera(dt)
+	if vehicle and vehicle.is_air: _camera_ar(dt)
+	else: _camera(dt)
 	_ambience()
 
 func _physics_process(dt: float) -> void:
@@ -169,7 +180,7 @@ func _physics_process(dt: float) -> void:
 	if vehicle:
 		_drive(dt, ctl)
 		weapons.gun.visible = false
-		weapons.tick(dt, fire, weapons.drive_by() or vehicle.spec.has("armed"))
+		weapons.tick(dt, fire, weapons.drive_by())
 		return
 	weapons.gun.visible = weapons.cur > 0 and not swimming and not dead
 	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if ctl else Vector2.ZERO
@@ -335,17 +346,45 @@ func _style(v: Vehicle, dt: float) -> void:
 			_drift_t = 0.0
 			_drift_a = 0.0
 
-## helicóptero e avião: frente/trás acelera, lados viram, espaço sobe, agachar desce
+## Avião: W/S mexem na manete, A/D inclinam, espaço e C (ou as setas) puxam e empurram o nariz, Shift libera as manobras.
+## Helicóptero: W/S avançam, A/D giram, espaço sobe, C desce, Shift desliza de lado.
 func _fly(v: Vehicle, iv: Vector2, ctl: bool) -> void:
-	v.throttle = -iv.y
-	v.steer = -iv.x
-	v.lift = (1.0 if ctl and Input.is_action_pressed("handbrake") else 0.0) - (1.0 if ctl and Input.is_action_pressed("crouch") else 0.0)
+	var o := v.voo
+	var dn := Input.get_action_strength("handbrake") - Input.get_action_strength("crouch") if ctl else 0.0
+	var man := -iv.y
+	var inv := -1.0 if G.opt.manche_inv else 1.0
+	var t: TouchUi = G.touch_ui if G.touch_ui and G.touch_ui.visible else null
+	if v.spec.has("plane") and ctl:
+		var setas := float(Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_DOWN))
+		if t and (t.stick != Vector2.ZERO or t.drive_axis() != 0.0):
+			dn += -t.stick.y * inv
+			man = t.drive_axis()
+		elif setas != 0.0:
+			dn += setas * inv
+			man = float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+		elif absf(Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)) > 0.2 or Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_SHOULDER) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER):
+			dn += -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y) * inv
+			man = float(Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_SHOULDER)) - float(Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER))
+	var fino := func(x: float) -> float: return signf(x) * pow(minf(absf(x), 1.0), 1.4)
+	o.manete = clampf(man, -1.0, 1.0)
+	o.nariz = fino.call(dn)
+	o.rola = fino.call(-iv.x)
+	var sh := ctl and Input.is_action_pressed("sprint")
+	o.manobra = sh and v.spec.has("plane")
+	o.lado = sh and v.spec.has("heli")
 	if ctl and Input.is_action_just_pressed("radio"): G.hint.emit(Sfx.next_station())
-	vis.pose(1.0 / 60.0, "sit", 0.0, 0.0, v.steer)
+	if ctl and Input.is_action_just_pressed("headlights"): v.lights = not v.lights
+	if ctl and Input.is_action_just_pressed("horn"):
+		if v.spec.has("acro"):
+			rastro.fumaca = not rastro.fumaca
+			G.hint.emit("Fumaça de show ligada" if rastro.fumaca else "Fumaça de show desligada")
+		elif v.kind == "helico_pm": v.siren = not v.siren
+	vis.pose(1.0 / 60.0, v.seat_pose(), 0.0, 0.0, o.rola)
 	if v.spec.has("armed") and ctl and Input.is_action_pressed("fire") and v.gun_cd <= 0.0:
 		v.gun_cd = 0.55
 		v.gun_side = -v.gun_side
-		var p := v.global_transform * Vector3(v.gun_side * v.spec.w * 1.1, 0.7, -v.spec.l * 0.3)
+		var cab: Vector3 = {"caca": Vector3(2.45, 1.1, 0.4), "asa": Vector3(1.0, 1.0, -1.6)}.get(v.kind, Vector3(v.spec.w * 0.8, 0.75, -1.6))
+		var p := v.global_transform * Vector3(cab.x * v.gun_side, cab.y, cab.z)
 		var d := -v.global_basis.z if v.spec.has("plane") else (weapons._aim_point(600.0) - p).normalized()
 		weapons.fire_projectile(MISSIL, p, d * (150.0 + v.linear_velocity.length()))
 		Sfx.play("boom", p, -6.0, 1.9)
@@ -358,7 +397,7 @@ func enter_vehicle(v: Vehicle) -> void:
 	if occupied:
 		G.pop.eject_driver(v)
 		G.police.crime("roubo_viatura" if v.is_cop else "roubo", v.global_position)
-	elif not v.mission_lock and v.get_meta("owned", false) == false:
+	elif not v.mission_lock and v.get_meta("owned", false) == false and not v.get_meta("livre", false):
 		if v.is_cop: G.police.crime("roubo_viatura", v.global_position)
 		elif G.pop.witness(v.global_position, 22.0): G.police.crime("roubo", v.global_position)
 	if not v.has_meta("stolen"):
@@ -382,6 +421,16 @@ func enter_vehicle(v: Vehicle) -> void:
 	last_look = -10.0
 	_steer = 0.0
 	_cam_off = Vector2.ZERO
+	if v.is_air:
+		_cb = v.global_basis.orthonormalized()
+		_orb = Vector2.ZERO
+		if cam_mode == 3: cam_mode = 0
+		rastro.liga(v)
+		if not G.owned.has("dica_voo_" + ("h" if v.spec.has("heli") else "a")):
+			G.owned["dica_voo_" + ("h" if v.spec.has("heli") else "a")] = true
+			var tq: bool = G.touch_ui and G.touch_ui.visible
+			if v.spec.has("heli"): G.say("HELICÓPTERO", "SOBE e DESCE controlam a altura, o joystick avança e gira" if tq else "Espaço sobe, C desce, W e S avançam, A e D giram")
+			else: G.say("DECOLAGEM", "Segure ACELERA até correr na pista e leve o joystick para cima" if tq else "Segure W até correr na pista e aperte espaço para subir")
 	_drift_t = 0.0
 	Sfx.play("crash", v.global_position, -14.0, 1.9)
 	if G.missions: G.missions.on_enter(v)
@@ -402,6 +451,12 @@ func exit_vehicle(forced := false) -> void:
 		G.hint.emit("Reduza a velocidade para sair")
 		return
 	reparent_vis(false)
+	vis.visible = true
+	if v.is_air:
+		yaw = v.global_rotation.y
+		pitch = -0.12
+		cam_mode = mini(cam_mode, 1)
+		rastro.desliga()
 	vehicle = null
 	v.driver = null
 	v.throttle = 0.0; v.steer = 0.0; v.brake = 0.4; v.hand = true
@@ -422,8 +477,7 @@ func exit_vehicle(forced := false) -> void:
 	if v.is_air and v.grounded == 0: G.hint.emit("Aperte PULO no ar para abrir o paraquedas")
 	vis.rotation.y = v.global_rotation.y
 	_enter_t = 0.5
-	Sfx.loop("engine", 0.0)
-	Sfx.loop("rotor", 0.0)
+	for q: String in ["engine", "rotor", "helice", "turbina", "alarme"]: Sfx.loop(q, 0.0)
 	Sfx.loop("skid", 0.0)
 	Sfx.loop("music", 0.0)
 	G.traffic.adopt(v)
@@ -568,6 +622,67 @@ func _camera(dt: float) -> void:
 		cam.h_offset = randf_range(-1, 1) * _shake * 0.22
 		cam.v_offset = randf_range(-1, 1) * _shake * 0.22
 
+## Câmera de voo: persegue a orientação inteira da aeronave (não vira do avesso no looping), inclina junto e abre com a velocidade.
+func _camera_ar(dt: float) -> void:
+	var v := vehicle
+	var o := v.voo
+	var b := v.global_basis.orthonormalized()
+	var f := -b.z
+	var V := v.linear_velocity
+	var s := V.length()
+	var heli: bool = v.spec.has("heli")
+	if G.time - last_look > 1.6: _orb = _orb.lerp(Vector2.ZERO, minf(dt * 3.0, 1.0))
+	var olhar := Basis(Vector3.UP, _orb.x) * Basis(Vector3.RIGHT, _orb.y)
+	var dentro := cam_mode == 2
+	vis.visible = not dentro
+	arm.position = Vector3.ZERO
+	arm.rotation = Vector3.ZERO
+	var fov := lerpf(66.0, 84.0, clampf(s / 130.0, 0.0, 1.0)) + 5.0 * o.fogo
+	if dentro:
+		var vb := v.vis.global_transform.orthonormalized()
+		var olho: Vector3 = AirMesh.ASSENTO[v.kind] + Vector3(0, AirMesh.OLHO + (0.62 if v.kind == "bis" else 0.0), 0.02)
+		rig.global_transform = Transform3D(vb.basis * Basis(Vector3.UP, _orb.x) * Basis(Vector3.RIGHT, _orb.y * 0.8 - 0.05), vb * olho)
+		arm.spring_length = 0.0
+		fov = 76.0
+		cam.near = 0.2
+	elif cam_mode == 3:
+		var pt: Vector3 = AirMesh.info[v.kind].pontas[0] * Vector3(0.96, 1.0, 1.0) + Vector3(0, 0.55, 0.5)
+		rig.global_transform = Transform3D(b * Basis(Vector3.UP, -0.62) * olhar * Basis(Vector3.RIGHT, -0.10), v.vis.global_transform * pt)
+		arm.spring_length = 0.0
+		fov = 72.0
+		cam.near = 0.25
+	else:
+		var dir := f if s < 6.0 else f.lerp(V / s, 0.30).normalized()
+		if heli:
+			var ch := Vector3(f.x, 0, f.z).normalized()
+			dir = (ch + Vector3.UP * clampf(V.y * 0.012, -0.30, 0.20)).normalized()
+		var wu := lerpf(0.0 if heli else 0.30, 1.0, o.livre)
+		wu = maxf(wu, smoothstep(0.75, 0.96, absf(dir.y)))
+		var up := Vector3.UP.lerp(b.y, wu)
+		if b.y.y < 0.0 and o.livre < 0.5: up = _cb.y.lerp(Vector3.UP, 0.5) # desvirando
+		up -= dir * up.dot(dir)
+		if up.length_squared() < 0.0004: up = _cb.y - dir * _cb.y.dot(dir)
+		up = up.normalized()
+		_cb = _cb.orthonormalized().slerp(Basis(dir.cross(up), up, -dir), 1.0 - exp(-dt * lerpf(3.2, 6.5, clampf(s / 90.0 + o.livre * 0.4, 0.0, 1.0))))
+		var longe := 1.55 if cam_mode == 1 else 1.0
+		var env: float = float(v.spec.voo[4]) if not heli else float(v.spec.l) * 0.5
+		var ln: float = (v.spec.l * 0.78 + env * 0.55 + 2.6 + s * 0.022) * longe
+		_cam_off = _cam_off.lerp(Vector2(clampf(v.acc_l.y * 0.12, -1.2, 1.6), 0.0), minf(dt * 2.4, 1.0))
+		rig.global_transform = Transform3D(_cb * olhar * Basis(Vector3.RIGHT, -0.15), v.global_position + b.y * (float(v.spec.roof) * 0.55) + _cb.y * (0.5 + v.spec.l * 0.045) * longe)
+		arm.spring_length = lerpf(arm.spring_length, ln + _cam_off.x, minf(dt * 6.0, 1.0))
+		cam.near = 1.0
+	yaw = atan2(b.z.x, b.z.z)
+	pitch = -0.12
+	cam.fov = lerpf(cam.fov, fov, minf(dt * 5.0, 1.0))
+	cam.far = G.alcance()
+	var tr := o.estol * 0.10 + clampf(s - 60.0, 0.0, 130.0) * 0.00035 * clampf(1.4 - o.alt / 90.0, 0.25, 1.0) + maxf(o.carga - 3.0, 0.0) * 0.006 + (clampf(s / 40.0, 0.0, 1.0) * 0.012 if o.solo and not heli else 0.0)
+	cam.h_offset = (sin(G.time * 41.0) + sin(G.time * 67.0) * 0.6) * tr * 0.5
+	cam.v_offset = (cos(G.time * 53.0) + sin(G.time * 37.0) * 0.7) * tr
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - dt * 1.7)
+		cam.h_offset += randf_range(-1, 1) * _shake * 0.22
+		cam.v_offset += randf_range(-1, 1) * _shake * 0.22
+
 func _ambience() -> void:
 	var p := cam.global_position
 	var sd := MapData.shore_d(Vector2(p.x, p.z))
@@ -577,8 +692,15 @@ func _ambience() -> void:
 	Sfx.loop("wind", clampf(0.10 + h * 0.5 + sp / 60.0, 0.0, 0.8), 0.8 + sp * 0.015)
 	if vehicle and vehicle.is_air:
 		var heli: bool = vehicle.spec.has("heli")
-		Sfx.loop("rotor", vehicle.spool * 0.85 if heli else 0.0, 0.8 + vehicle.spool * 0.35)
-		Sfx.loop("engine", 0.0 if heli else vehicle.spool * 0.6, 1.3 + vehicle.spool * 0.5 + sp * 0.008)
+		var o := vehicle.voo
+		var sq := vehicle.spool
+		var ab := 0.62 if cam_mode == 2 else 1.0 # a cabine abafa
+		Sfx.loop("rotor", sq * 0.85 * ab if heli else 0.0, 0.8 + sq * 0.35 + absf(o.carga - 1.0) * 0.05)
+		var pq := clampf(pow(1200.0 / vehicle.mass, 0.16), 0.55, 1.35)
+		var jato: bool = vehicle.spec.has("jet")
+		Sfx.loop("helice", sq * (0.30 + 0.45 * o.gas) * ab if not heli and not jato else 0.0, pq * (0.42 + 0.40 * sq + 0.42 * o.gas + clampf(sp / float(vehicle.spec.top), 0.0, 1.2) * 0.20))
+		Sfx.loop("turbina", sq * (0.28 + 0.42 * o.gas + 0.30 * o.fogo) * ab if jato else (sq * 0.10 if heli else 0.0), (0.45 + 0.35 * sq + 0.45 * o.gas) * (0.85 if vehicle.spec.has("big") else 1.0))
+		Sfx.loop("alarme", 0.45 if o.estol > 0.35 or o.aviso == "SUBA!" else 0.0, 1.0 if o.estol > 0.35 else 1.35)
 		Sfx.loop("music", 0.42 if Sfx.station < 2 else 0.0)
 	elif vehicle and not vehicle.dead:
 		var th: float = absf(vehicle.throttle)

@@ -40,7 +40,7 @@ func _ready() -> void:
 		add_child(p)
 		pool2.append(p)
 	for d: Array in [["engine", "engine", false], ["skid", "skid", false], ["sea", "sea", false], ["wind", "wind", false],
-			["siren", "siren", true], ["ufo", "ufo", true], ["traffic", "engine", true], ["rotor", "rotor", false], ["music", "music0", false]]:
+			["siren", "siren", true], ["ufo", "ufo", true], ["traffic", "engine", true], ["rotor", "rotor", false], ["helice", "helice", false], ["turbina", "turbina", false], ["alarme", "alarme", false], ["music", "music0", false]]:
 		_add_loop(d[0], d[1], d[2])
 	task = WorkerThreadPool.add_task(_synth_all, false, "sfx")
 
@@ -235,6 +235,10 @@ func _synth_all() -> void:
 	_store("sabre", _sabre(), 0.6)
 	_store("grunt", _scream(150.0), 0.55)
 	_store("rotor", _rotor(), 0.7, false)
+	_store("helice", _helice(), 0.7, false)
+	_store("turbina", _turbina(), 0.7, false)
+	_store("alarme", _alarme(), 0.4, false)
+	_store("pneu", _noise_shape(0.42, 0.75, 9.0), 0.6)
 	_store("scream0", _scream(620.0), 0.5)
 	_store("scream1", _scream(390.0), 0.5)
 	_store("engine", _engine(), 0.7, false)
@@ -300,6 +304,47 @@ func _rotor() -> PackedFloat32Array:
 		var b := pow(0.5 + 0.5 * cos(TAU * 12.0 * t), 5.0)
 		lp += (_rnd.randf() * 2.0 - 1.0 - lp) * 0.22
 		a[i] = lp * (0.25 + b * 1.7) + sin(TAU * 72.0 * t) * 0.22 * (0.4 + b)
+	return a
+
+## motor a pistão com hélice: explosões em 6 cilindros, batida das pás e chiado do ar
+func _helice() -> PackedFloat32Array:
+	var a := PackedFloat32Array(); a.resize(R)
+	var lp := 0.0
+	var l2 := 0.0
+	for i in a.size():
+		var t := float(i) / R
+		var v := 0.0
+		for h: Array in [[60, 0.9], [120, 0.8], [180, 0.55], [90, 0.5], [30, 0.45], [240, 0.3], [360, 0.18]]: v += sin(TAU * h[0] * t + float(h[0]) * 1.7) * float(h[1])
+		v = tanh(v * 0.9 + (fmod(t * 60.0, 1.0) - 0.5) * 1.1)
+		var w := _rnd.randf() * 2.0 - 1.0
+		l2 += (w - l2) * 0.30
+		v += l2 * 0.55 * (0.45 + 0.55 * pow(0.5 + 0.5 * cos(TAU * 60.0 * t), 3.0))
+		lp += (v - lp) * 0.42
+		a[i] = lp * (0.88 + 0.12 * sin(TAU * 6.0 * t))
+	return a
+
+## turbina: sopro largo com assobio fino do compressor
+func _turbina() -> PackedFloat32Array:
+	var n := 2 * R
+	var x := int(0.4 * R)
+	var a := PackedFloat32Array(); a.resize(n + x)
+	var lp := 0.0
+	var l2 := 0.0
+	for i in n + x:
+		var t := float(i) / R
+		var w := _rnd.randf() * 2.0 - 1.0
+		lp += (w - lp) * 0.16
+		l2 += (lp - l2) * 0.02
+		a[i] = (lp - l2) * 1.9 + l2 * 2.4 + sin(TAU * 1460.0 * t + 0.6 * sin(TAU * 5.0 * t)) * 0.055 + sin(TAU * 2190.0 * t) * 0.030 + sin(TAU * 730.0 * t) * 0.05
+	for i in x: a[i] = a[i] * (float(i) / x) + a[n + i] * (1.0 - float(i) / x)
+	a.resize(n)
+	return a
+
+func _alarme() -> PackedFloat32Array:
+	var a := PackedFloat32Array(); a.resize(int(0.4 * R))
+	for i in a.size():
+		var t := float(i) / R
+		a[i] = (sin(TAU * 880.0 * t) + 0.4 * sin(TAU * 1760.0 * t)) * (1.0 if t < 0.2 else 0.0) * minf(minf(t, absf(0.2 - t)) * 300.0, 1.0)
 	return a
 
 func _scream(f: float) -> PackedFloat32Array:

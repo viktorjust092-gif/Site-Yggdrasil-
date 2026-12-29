@@ -196,7 +196,7 @@ func _buy_car(k: String, c: Color, e: Array) -> bool:
 		G.hint.emit("Garagem cheia (%d vagas): compre uma casa ou venda um veículo" % slots())
 		return false
 	G.garage.append({id = k, cor = c})
-	if CarMesh.SPECS[k].has("air"): G.say(CarMesh.SPECS[k].nome, "Entregue no Aeroporto Internacional, a oeste da capital")
+	if CarMesh.SPECS[k].has("air"): G.say(CarMesh.SPECS[k].nome, "Entregue no Aeroporto Santos Dumont, no mar em frente à orla")
 	elif CarMesh.SPECS[k].has("boat"): G.say(CarMesh.SPECS[k].nome, "Entregue no píer da praia"); spawn_owned(G.garage[-1], Vector3(1118, -1.2, 40), -PI * 0.5)
 	else: spawn_owned(G.garage[-1], road[e[1]][0], road[e[1]][1])
 	return true
@@ -205,20 +205,26 @@ func _buy_car(k: String, c: Color, e: Array) -> bool:
 func berths() -> void:
 	var na := 0
 	var nb := 0
+	var zp := Terra.AERO.position.y + 356.0
 	var pp: Vector3 = G.player.global_position
 	for g: Dictionary in G.garage:
 		var s: Dictionary = CarMesh.SPECS[g.id]
 		var p := Vector3.INF
 		if s.has("air"):
-			p = Vector3(-3390.0 + na * 34.0, 0.3, 212.0)
-			na += 1
+			var meia: float = maxf(s.voo[4], 6.0) + 2.0
+			if zp + meia * 2.0 < Terra.AERO.position.y + 490.0:
+				p = Vector3(Terra.AERO.position.x + 64.0, Terra.AERO_Y + 0.15, zp + meia)
+				zp += meia * 2.0
+			else: # pátio cheio: o resto espera no internacional
+				p = Vector3(-3390.0 + na * 40.0, 0.3, 212.0)
+				na += 1
 		elif s.has("boat"):
 			p = Vector3(1118, -1.2, 40 + nb * 14.0)
 			nb += 1
 		if p == Vector3.INF or p.distance_to(pp) > 260.0 or not G.world.is_loaded(p): continue
 		var has := false
 		for v: Vehicle in G.traffic.all(): if v.get_meta("owned", false) and v.get_meta("gid", {}) == g: has = true
-		if not has: spawn_owned(g, p, PI if s.has("air") else -PI * 0.5)
+		if not has: spawn_owned(g, p, PI if s.has("air") and p.x < 0.0 else -PI * 0.5)
 
 func spawn_owned(g: Dictionary, p: Vector3, yaw: float) -> Vehicle:
 	for v: Vehicle in G.traffic.all():

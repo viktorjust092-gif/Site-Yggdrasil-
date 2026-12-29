@@ -137,7 +137,7 @@ func own(i: int) -> void:
 	else: G.owned["w_" + DB[i].id] = true
 
 ## armas curtas podem ser usadas dentro do carro
-func drive_by() -> bool: return w().slot in [1, 2] or DB[cur].id == "pistlaser"
+func drive_by() -> bool: return (w().slot in [1, 2] or DB[cur].id == "pistlaser") and not (pl.vehicle and pl.vehicle.is_air)
 
 func select(i: int) -> void:
 	if i < 0 or i >= DB.size() or not has(i): return

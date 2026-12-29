@@ -112,9 +112,11 @@ func _montar() -> ChunkData:
 	if hd < MapData.HILL_R + 60.0:
 		rng.seed = hash(Vector2i(cx * 31 + 5, cz * 17 - 9))
 		Casas.morro(self)
+	var aero := Terra.AERO.grow(130.0).intersects(Rect2(o - Vector2(60, 60), Vector2(120, 120)))
+	if aero: Wild.santos(self)
 	if buildings_only: return self
 	if flat_city: _slabs()
-	elif smin < 260.0: _terrain(smin, hd)
+	elif smin < 260.0 or aero: _terrain(smin, hd)
 	if node:
 		_roads()
 		_side_streets()
@@ -492,6 +494,8 @@ func _curb(a: Vector2, b: Vector2, nn: Vector3, y: float, y0 := 0.0) -> void:
 
 func _gw(p: Vector2) -> Color:
 	var s := MapData.ring_s(p)
+	var fa := MapData.fora_aero(p)
+	if fa < 12.0: return Color(0, 1, 0, 0) if fa < 1.0 else Color(0.1, 0, 0, 0.9)
 	if p.distance_to(MapData.HILL) < MapData.HILL_R + 40.0:
 		var n := MapData.normal(p.x, p.y)
 		var rk := smoothstep(0.96, 0.90, n.y)

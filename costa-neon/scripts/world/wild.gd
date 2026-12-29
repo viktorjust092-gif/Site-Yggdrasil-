@@ -364,10 +364,21 @@ static func _sitio(c: ChunkData) -> void:
 		c.roof("roof", Vector3(p.x, h + 3.2, p.y), yaw, Vector3(8, 2.0, 6), Color("6d6763"))
 
 # ---------------------------------------------------------------- aeroporto
+## pisos de asfalto de cada aeroporto; o primeiro é sempre a pista de pouso
+static func pistas(id: int) -> Array[Rect2]:
+	var o: Vector2 = Terra.airs[id].r.position
+	if id == 0: return [Rect2(-4250, 455, 1900, 50), Rect2(-4234, 328, 28, 128), Rect2(-3314, 328, 28, 128), Rect2(-2424, 328, 28, 128), Rect2(-3750, 150, 1470, 180)]
+	if Terra.airs[id].t == -2: # Santos Dumont, com a pista no sentido norte-sul
+		return [Rect2(o.x + 140, o.y + 12, 40, 876), Rect2(o.x + 98, o.y + 20, 16, 860), Rect2(o.x + 113, o.y + 24, 28, 22), Rect2(o.x + 113, o.y + 430, 28, 22), Rect2(o.x + 113, o.y + 854, 28, 22),
+			Rect2(o.x + 38, o.y + 26, 61, 460), Rect2(o.x + 1, o.y + 8, 34, 74), Rect2(o.x + 1, o.y + 80, 11, 130), Rect2(o.x + 34, o.y + 52, 5, 16)]
+	return [Rect2(o.x + 40, o.y + 252, 1120, 36), Rect2(o.x, o.y + 55, 1200, 10), Rect2(o.x + 440, o.y + 190, 22, 62), Rect2(o.x + 738, o.y + 190, 22, 62), Rect2(o.x + 420, o.y + 65, 360, 125)]
+
+static func _asfalto(c: ChunkData, id: int) -> void:
+	var l := pistas(id)
+	for k in l.size(): _tarmac(c, l[k], float(Terra.airs[id].y) + 0.05 - 0.002 * k)
+
 static func _airport(c: ChunkData) -> void:
-	_tarmac(c, Rect2(-4250, 455, 1900, 50), 0.05)                     # pista 09/27
-	for x: float in [-4220.0, -3300.0, -2410.0]: _tarmac(c, Rect2(x - 14, 328, 28, 128), 0.045)
-	_tarmac(c, Rect2(-3750, 150, 1470, 180), 0.04)                    # pátio e acesso
+	_asfalto(c, 0)
 	for k in 48: _mark(c, Vector2(-4230 + k * 40.0, 480), Vector2(18, 0.9))
 	for k in 6:
 		for x: float in [-4236.0, -2364.0]: _mark(c, Vector2(x, 461 + k * 7.6), Vector2(22, 2.6))
@@ -400,10 +411,7 @@ static func _airfield(c: ChunkData, id: int) -> void:
 	var r: Rect2 = Terra.airs[id].r
 	var y: float = Terra.airs[id].y
 	var o := r.position
-	_tarmac(c, Rect2(o.x + 40, o.y + 252, 1120, 36), y + 0.05)
-	_tarmac(c, Rect2(o.x, o.y + 55, 1200, 10), y + 0.045)
-	_tarmac(c, Rect2(o.x + 420, o.y + 65, 360, 125), y + 0.04)
-	for x: float in [440.0, 738.0]: _tarmac(c, Rect2(o.x + x, o.y + 190, 22, 62), y + 0.045)
+	_asfalto(c, id)
 	var up := Vector3(0, y, 0)
 	for k in 28: _mark(c, o + Vector2(60 + k * 40.0, 270), Vector2(18, 0.9), y)
 	for k in 5: for x: float in [54.0, 1146.0]: _mark(c, o + Vector2(x, 257 + k * 6.5), Vector2(20, 2.4), y)
@@ -437,17 +445,163 @@ static func _at(c: ChunkData, p: Vector2, f: Callable) -> void:
 	var d := p - c.o
 	if d.x >= -60.0 and d.x < 60.0 and d.y >= -60.0 and d.y < 60.0: f.call(Vector3(p.x, 0, p.y))
 
-static func _mark(c: ChunkData, p: Vector2, s: Vector2, y := 0.0) -> void:
+## número da cabeceira em barras, lido por quem vem no sentido "ve"
+static func _digito(c: ChunkData, p: Vector2, ve: Vector2, d: int, y: float) -> void:
+	var ld := Vector2(-ve.y, ve.x)
+	#          topo   meio   base   esq cima, dir cima, esq baixo, dir baixo
+	var seg: Array = {0: [1, 0, 1, 1, 1, 1, 1], 1: [0, 0, 0, 0, 1, 0, 1], 2: [1, 1, 1, 0, 1, 1, 0], 3: [1, 1, 1, 0, 1, 0, 1], 6: [1, 1, 1, 1, 0, 1, 1], 7: [1, 0, 0, 0, 1, 0, 1], 8: [1, 1, 1, 1, 1, 1, 1], 9: [1, 1, 1, 1, 1, 0, 1]}[d]
+	for k in 7:
+		if seg[k] == 0: continue
+		var q: Vector2 = p + (ve * [5.5, 0.0, -5.5][k] if k < 3 else ld * (-2.2 if k % 2 == 1 else 2.2) + ve * (2.75 if k < 5 else -2.75))
+		var s := Vector2(5.5, 1.1) if k < 3 else Vector2(1.1, 6.6)
+		_mark(c, q, s if absf(ve.y) > 0.5 else Vector2(s.y, s.x), y)
+
+static func _mark(c: ChunkData, p: Vector2, s: Vector2, y := 0.0, cor := Color(0.95, 0.95, 0.92)) -> void:
 	# vai com os volumes grandes: a pintura da pista precisa aparecer de longe, na aproximação
-	_at(c, p, func(q: Vector3) -> void: c._push(c.boxes, Transform3D(Basis.from_scale(Vector3(s.x, 0.075, s.y)), q + Vector3(0, y + 0.0375, 0)), Color(0.95, 0.95, 0.92), Color(1, 0.05, 0.5, 0)))
+	_at(c, p, func(q: Vector3) -> void: c._push(c.boxes, Transform3D(Basis.from_scale(Vector3(s.x, 0.075, s.y)), q + Vector3(0, y + 0.0375, 0)), cor, Color(1, 0.05, 0.5, 0)))
 
 static func _tarmac(c: ChunkData, r: Rect2, y: float) -> void:
 	var q := r.intersection(Rect2(c.o - Vector2(60, 60), Vector2(120, 120)))
 	if q.size.x < 0.5 or q.size.y < 0.5: return
-	c.road.col = Color(0, 0.7, 1, 0.5)
+	var em_z := r.size.y > r.size.x
+	c.road.col = Color(0, 0.7, 0.5, 1) if em_z else Color(0, 0.7, 1, 0.5)
 	c.road.u2 = Vector2(99, 0.05)
 	var i := c.road.v.size()
-	for p: Vector2 in [q.position, Vector2(q.end.x, q.position.y), q.end, Vector2(q.position.x, q.end.y)]: c.road.vert(Vector3(p.x, y, p.y), Vector3.UP, Vector2(p.y, p.x))
+	for p: Vector2 in [q.position, Vector2(q.end.x, q.position.y), q.end, Vector2(q.position.x, q.end.y)]: c.road.vert(Vector3(p.x, y, p.y), Vector3.UP, p if em_z else Vector2(p.y, p.x))
 	c.road.tri_i(i, i + 1, i + 2)
 	c.road.tri_i(i, i + 2, i + 3)
 	c.cols.append([Vector3(q.get_center().x, y - 0.5, q.get_center().y), Vector3(q.size.x, 1.0, q.size.y), 0.0, 0])
+	c.rects.append_array([q.position.x, q.position.y, q.end.x, q.end.y, y, 0.0])
+
+static func _balizas(c: ChunkData, p: Vector2, y: float, cor: Color, g := 3.4) -> void:
+	_at(c, p, func(q: Vector3) -> void:
+		c.box(q + Vector3(0, y, 0), Vector3(0.35, 0.45, 0.35), cor, 2, false, 0.0, 0.5, 1.0)
+		c.glow("halo", q + Vector3(0, y + 0.5, 0), Vector3.ONE * g, Color(cor.r, cor.g, cor.b, 0.6)))
+
+static func _torre(c: ChunkData, p: Vector3, h: float, k: float) -> void: # torre de controle
+	c.cyl(p, 4.0 * k, h, Color("e8e4dc"), 1, true)
+	c.cyl(p + Vector3(0, h, 0), 7.2 * k, 5.0 * k, Color("8a9cb8"), 3, true)
+	c.cyl(p + Vector3(0, h + 5.0 * k, 0), 8.0 * k, 0.8, Color("f6f1e6"), 1)
+	c.cyl(p + Vector3(0, h + 5.0 * k + 0.8, 0), 0.10, 5.0, Color("c8ccd0"), 1)
+	c.neon(p + Vector3(0, h + 5.0 * k + 5.8, 0), Vector3(0.7, 0.7, 0.7), Color(1, 0.05, 0.03), 2.0)
+
+## hangar de telhado em duas águas aberto na direção "ab" (±X ou ±Z)
+static func _hangar(c: ChunkData, p: Vector3, s: Vector3, ab: Vector2, cor: Color) -> void:
+	var lx := absf(ab.x) < 0.5 # boca em Z: a largura corre em X
+	var fu := Vector3(ab.x, 0, ab.y)
+	var la := Vector3(1, 0, 0) if lx else Vector3(0, 0, 1)
+	for g: float in [-1.0, 1.0]: c.box(p + la * g * s.x * 0.5, Vector3(0.8, s.y, s.z) if lx else Vector3(s.z, s.y, 0.8), Color("9aa0a6"), 4, true)
+	c.box(p - fu * (s.z * 0.5 - 0.4), Vector3(s.x, s.y, 0.8) if lx else Vector3(0.8, s.y, s.x), cor, 4, true)
+	c.box(p + Vector3(0, s.y, 0), Vector3(s.x + 1.0, 0.3, s.z + 1.0) if lx else Vector3(s.z + 1.0, 0.3, s.x + 1.0), Color("b8bcc2"), 4, true)
+	c.roof("roof", p + Vector3(0, s.y + 0.3, 0), PI * 0.5 if lx else 0.0, Vector3(s.z + 1.4, s.x * 0.13, s.x + 1.4), Color("8d9298"))
+	c.box(p + fu * (s.z * 0.5 + 0.1) + Vector3(0, s.y - 1.5, 0), Vector3(s.x, 1.5, 0.3) if lx else Vector3(0.3, 1.5, s.x), cor, 1)
+	for g in 3: c.neon(p + la * (g - 1) * s.x * 0.3 + Vector3(0, s.y - 0.2, 0), Vector3(6.0, 0.12, 0.5) if lx else Vector3(0.5, 0.12, 6.0), Color(0.9, 0.95, 1.0), 1.0)
+	c.glow("halo", p + fu * s.z * 0.2 + Vector3(0, s.y - 0.8, 0), Vector3.ONE * s.x * 0.5, Color(0.9, 0.95, 1.0, 0.18))
+
+static func _biruta(c: ChunkData, p: Vector3) -> void:
+	c.cyl(p, 0.12, 7.0, Color("f2f2ee"), 1)
+	for k in 4: beam(c, p + Vector3(0.1 + k * 0.85, 6.6 - k * 0.13, k * 0.2), p + Vector3(0.95 + k * 0.85, 6.47 - k * 0.13, k * 0.2 + 0.2), 0.72 - k * 0.1, 0.72 - k * 0.1, Color("ff6a1c") if k % 2 == 0 else Color("f4f2ec"), 1, false)
+
+## Santos Dumont: 860 m de pista em um aterro na enseada, a passos do ponto de partida
+static func santos(c: ChunkData) -> void:
+	var id := Terra.airs.size() - 1
+	var o := Terra.AERO.position
+	var y := Terra.AERO_Y
+	var up := Vector3(0, y, 0)
+	var px := o.x + 160.0
+	_asfalto(c, id)
+	# pintura da pista
+	for k in 19: _mark(c, Vector2(px, o.y + 108 + k * 38.0), Vector2(0.9, 21), y)
+	for k in 22: for g: float in [-18.6, 18.6]: _mark(c, Vector2(px + g, o.y + 32 + k * 39.8), Vector2(0.6, 39.8), y)
+	for z: float in [30.0, 870.0]: for k in 4: for g: float in [-1.0, 1.0]: _mark(c, Vector2(px + g * (3.0 + k * 4.0), o.y + z), Vector2(2.2, 24), y)
+	for g: float in [-1.0, 1.0]:
+		for z: float in [165.0, 735.0]: _mark(c, Vector2(px + g * 8.0, o.y + z), Vector2(5.0, 40), y)
+		for k in 3: for z: float in [100.0 + k * 24.0, 800.0 - k * 24.0]: _mark(c, Vector2(px + g * (13.0 - k * 0.8), o.y + z), Vector2(1.6 + (2 - k) * 1.4, 18), y)
+	_digito(c, Vector2(px + 3.6, o.y + 58), Vector2(0, 1), 1, y)
+	_digito(c, Vector2(px - 3.6, o.y + 58), Vector2(0, 1), 8, y)
+	_digito(c, Vector2(px - 3.6, o.y + 842), Vector2(0, -1), 3, y)
+	_digito(c, Vector2(px + 3.6, o.y + 842), Vector2(0, -1), 6, y)
+	# linhas amarelas de táxi
+	var am := Color(0.95, 0.68, 0.05)
+	for k in 21: _mark(c, Vector2(o.x + 106, o.y + 50 + k * 40.0), Vector2(0.35, 40), y, am)
+	for z: float in [35.0, 441.0, 865.0]: for k in 3: _mark(c, Vector2(o.x + 111 + k * 10.0, o.y + z), Vector2(10, 0.35), y, am)
+	for z: float in [35.0, 441.0, 865.0]: for k in 2: _mark(c, Vector2(o.x + 133 + k * 1.2, o.y + z), Vector2(0.4, 20), y, am)
+	# balizamento
+	for k in 22:
+		for g: float in [-21.5, 21.5]: _balizas(c, Vector2(px + g, o.y + 30 + k * 40.0), y, Color(1.0, 0.92, 0.75))
+		_balizas(c, Vector2(o.x + 97, o.y + 30 + k * 40.0), y, Color(0.12, 0.35, 1.0), 2.4)
+	for k in 8: for q: Array in [[13.0, 1.0], [887.0, -1.0]]: _balizas(c, Vector2(px - 17.5 + k * 5.0, o.y + q[0]), y, Color(0.1, 1.0, 0.35) if (k % 2 == 0) else Color(1.0, 0.08, 0.05), 2.6)
+	for k in 5: for q: Array in [[-1.0, o.y - 16.0], [1.0, o.y + 916.0]]: # luzes de aproximação sobre o mar
+		for g: float in [-4.0, 0.0, 4.0]: _balizas(c, Vector2(px + g, q[1] + q[0] * k * 24.0), 1.2, Color(1.0, 0.96, 0.88), 3.8)
+		_at(c, Vector2(px, q[1] + q[0] * k * 24.0), func(p: Vector3) -> void:
+			c.box(p + Vector3(0, 0.75, 0), Vector3(9.4, 0.45, 0.7), Color("c9683a"), 1, true)
+			for g: float in [-3.4, 3.4]: c.cyl(p + Vector3(g, -16, 0), 0.3, 16.8, Color("8f8a82"), 1, true))
+	# terminal modernista: vidro atrás de colunas brancas
+	for k in 3: _at(c, o + Vector2(23.5, 106 + k * 40.0), func(p: Vector3) -> void:
+		c.box(p + up, Vector3(18, 8.4, 40), Color("dfe6ea"), 3, true)
+		c.box(p + up + Vector3(0, 8.4, 0), Vector3(25, 0.9, 40), Color("f6f1e6"), 1)
+		c.box(p + up + Vector3(0, 9.3, 0), Vector3(14, 3.2, 40), Color("ece6da"), 0, false, 0.0, 0.0, 0.0, 0.3)
+		c.box(p + up + Vector3(0, 12.5, 0), Vector3(15.5, 0.5, 40), Color("f6f1e6"), 1)
+		for g: float in [-11.6, 11.6]:
+			for m in 5: c.cyl(p + up + Vector3(g, 0, -16.0 + m * 8.0), 0.42, 8.4, Color("f8f5ee"), 1, true)
+			c.neon(p + up + Vector3(g * 1.06, 9.15, 0), Vector3(0.22, 0.22, 40), Color(0.10, 0.75, 1.0), 1.4))
+	_at(c, o + Vector2(24, 176), func(p: Vector3) -> void:
+		c.box(p + up + Vector3(0, 0, 16.0), Vector3(14, 5.0, 12), Color("ece6da"), 0, true)
+		_torre(c, p + up + Vector3(0, 0, 58.0), 21.0, 0.72))
+	for k in 3: _at(c, o + Vector2(18.5, 268 + k * 46.0), func(p: Vector3) -> void: _hangar(c, p + up, Vector3(40, 10.5, 33), Vector2(1, 0), [Color("3f6f8f"), Color("a4522e"), Color("4d7a55")][k]))
+	# heliponto
+	for k in 3: _at(c, o + Vector2(22, 420 + k * 34.0), func(p: Vector3) -> void:
+		c.cyl(p + up, 11.0, 0.12, Color("4a4d55"), 1, true)
+		c.cyl(p + up + Vector3(0, 0.1, 0), 9.4, 0.05, Color("e9e6da"), 1)
+		c.cyl(p + up + Vector3(0, 0.14, 0), 8.8, 0.05, Color("4a4d55"), 1)
+		for g: Vector2 in [Vector2(-2.2, 0), Vector2(2.2, 0)]: c._push(c.boxes, Transform3D(Basis.from_scale(Vector3(1.0, 0.05, 7.0)), p + up + Vector3(g.x, 0.215, 0)), Color("e9e6da"), Color(1, 0.05, 0.5, 0))
+		c._push(c.boxes, Transform3D(Basis.from_scale(Vector3(3.6, 0.05, 1.0)), p + up + Vector3(0, 0.215, 0)), Color("e9e6da"), Color(1, 0.05, 0.5, 0))
+		for m in 8:
+			var a := TAU * m / 8.0
+			c.glow("halo", p + up + Vector3(cos(a) * 10.6, 0.35, sin(a) * 10.6), Vector3.ONE * 1.8, Color(0.3, 1.0, 0.5, 0.6)))
+	# tanques de combustível
+	for k in 3: _at(c, o + Vector2(20, 540 + k * 15.0), func(p: Vector3) -> void:
+		c.cyl(p + up, 5.4, 7.0, Color("f2f0ea"), 1, true)
+		c.cyl(p + up + Vector3(0, 7.0, 0), 5.6, 0.3, Color("c9ccd0"), 1)
+		c.box(p + up + Vector3(5.5, 0, 0), Vector3(0.5, 7.6, 0.8), Color("c0392b"), 1))
+	for z: float in [150.0, 760.0]: _at(c, Vector2(px - 33.0, o.y + z), func(p: Vector3) -> void: _biruta(c, p + up))
+	# píer dos hidroaviões, na água calma entre o aterro e a praia
+	_at(c, o + Vector2(-19, 330), func(p: Vector3) -> void:
+		c.box(p + Vector3(6, -0.9, 0), Vector3(26, 0.5, 3.4), Color("8a6b4a"), 1, true)
+		c.box(p + Vector3(-9, -0.9, 0), Vector3(7, 0.5, 44), Color("9a7852"), 1, true)
+		for k in 6: c.cyl(p + Vector3(-12.2 if k % 2 == 0 else -5.8, -9, -20.0 + (k / 2) * 20.0), 0.28, 10.2, Color("5f4a36"), 1, true))
+	# postes, coqueiros e carros de apoio
+	for k in 9: _at(c, o + Vector2(40, 40 + k * 52.0), func(p: Vector3) -> void: c._lamp(Vector2(p.x, p.z), Vector2(1, 0), y))
+	for k in 5: _at(c, o + Vector2(3, 16 + k * 44.0), func(p: Vector3) -> void: c._lamp(Vector2(p.x, p.z), Vector2(1, 0), y))
+	for k in 40:
+		var q := o + Vector2(2.5 + fmod(k * 7.3, 9.0), 500 + k * 9.6)
+		if k % 3 != 0: _at(c, q, func(p: Vector3) -> void: c.palm(p + up - Vector3(0, 0.1, 0), 1.05))
+	for k in 6: _at(c, o + Vector2(36.6, 22 + k * 9.0 + (12.0 if k > 2 else 0.0)), func(p: Vector3) -> void: c.palm(p + up - Vector3(0, 0.1, 0), 0.9))
+	for q: Array in VAGAS: _at(c, o + Vector2(q[0], q[1]), func(p: Vector3) -> void: c.parking.append([Vector3(p.x, q[2], p.z), q[3], q[4]]))
+	_enrocamento(c)
+
+## aeronaves e carros à espera: x, z no aterro, altura, giro, tipo
+const VAGAS: Array[Array] = [
+	[62.0, 92.0, 0.75, -PI * 0.5, "cessna"], [62.0, 108.0, 0.75, -PI * 0.5, "acrobata"], [62.0, 124.0, 0.75, -PI * 0.5, "biplano"], [63.0, 145.0, 0.75, -PI * 0.5, "jatinho"],
+	[64.0, 170.0, 0.75, -PI * 0.5, "jato"], [66.0, 212.0, 0.75, -PI * 0.5, "boeing"], [66.0, 256.0, 0.75, -PI * 0.5, "cargueiro"], [60.0, 292.0, 0.75, -PI * 0.5, "caca"], [60.0, 74.0, 0.75, -PI * 0.5, "ultraleve"],
+	[62.0, 334.0, 0.75, -PI * 0.5, "asa"], [22.0, 420.0, 0.85, -PI * 0.5, "helico"], [22.0, 454.0, 0.85, -PI * 0.5, "helivip"], [-33.0, 318.0, -1.2, PI, "hidro"], [-33.0, 342.0, -1.2, PI, "hidro"],
+	[24.0, 384.0, 0.75, -PI * 0.5, "bis"], [30.0, 520.0, 0.7, 0.0, "tanque"], [44.0, 200.0, 0.7, PI, "van"],
+	[5.0, 16.0, 0.7, -PI * 0.5, "taxi"], [5.0, 20.0, 0.7, -PI * 0.5, "taxi"], [5.0, 30.0, 0.7, -PI * 0.5, "serra"], [31.0, 20.0, 0.7, PI * 0.5, "esportivo"], [31.0, 26.0, 0.7, PI * 0.5, "ninja"]]
+
+## pedras em volta do aterro, em duas fileiras
+static func _enrocamento(c: ChunkData) -> void:
+	var r := Terra.AERO
+	var per := 2.0 * (r.size.x + r.size.y)
+	var n := int(per / 3.6)
+	for k in n:
+		var h := hash(k * 7 + 3)
+		var u := k * 3.6
+		var f := Vector2(0, -1)
+		var q := Vector2(r.position.x + u, r.position.y)
+		if u > r.size.x: q = Vector2(r.end.x, r.position.y + u - r.size.x); f = Vector2(1, 0)
+		if u > r.size.x + r.size.y: q = Vector2(r.end.x - (u - r.size.x - r.size.y), r.end.y); f = Vector2(0, 1)
+		if u > 2.0 * r.size.x + r.size.y: q = Vector2(r.position.x, r.end.y - (u - 2.0 * r.size.x - r.size.y)); f = Vector2(-1, 0)
+		if f.x < 0.0 and (absf(q.y - Terra.AERO_Z) < 11.0 or absf(q.y - (r.position.y + 330.0)) < 3.0): continue
+		q += f * (1.2 + (4.6 if k % 2 == 0 else 1.8) + (h % 10) * 0.12)
+		if absf(q.x - c.o.x) > 60.0 or absf(q.y - c.o.y) > 60.0: continue
+		c.prop("rock", Vector3(q.x, MapData.height(q.x, q.y) - 0.5, q.y), (h % 63) * 0.1, 2.0 + (h % 17) * 0.09)

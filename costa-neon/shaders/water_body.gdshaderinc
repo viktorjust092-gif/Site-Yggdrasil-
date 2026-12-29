@@ -8,7 +8,8 @@ float shore_w(vec2 p) {
 	float t = smoothstep(300.0, 500.0, s);
 	float d = shore_d(p);
 	if (t > 0.0) { d = mix(d, (textureLod(shore_tex, (p + vec2(20000.0, 12800.0)) / vec2(40000.0, 25600.0), 0.0).r * 255.0 - 128.0) * 4.0, t); }
-	return d;
+	vec2 q = abs(p - vec2(1250.0, 750.0)) - vec2(100.0, 450.0); // aterro do aeroporto: Terra.AERO
+	return min(d, length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 4.0);
 }
 varying float sd;
 void vertex() {

@@ -157,21 +157,24 @@ func _paint() -> void:
 		var wy := 186.0 if pol.stars > 0 else 108.0
 		UI.text(paint, Vector2(x - 300, wy), w.w().nome, 18, UI.DIM, R, 300)
 		if w.w().mag > 0: UI.text(paint, Vector2(x - 300, wy + 30), "%d / %s" % [w.clip[w.cur], str(w.res[w.cur]) if w.w().max < 9999 else "∞"] if w.reloading <= 0.0 else "RECARREGANDO", 26 if w.reloading <= 0.0 else 18, UI.WHITE if w.clip[w.cur] > 0 else Color("ff5a5a"), R, 300)
-	# velocímetro
-	if pl.vehicle:
+	# painel de voo ou velocímetro
+	if pl.vehicle and pl.vehicle.is_air:
+		_voo(Vector2(s.x - 196, s.y - 112) if not touch else Vector2(s.x * 0.5, s.y - 92), pl.vehicle)
+		if _ct > 0.0: UI.text(paint, Vector2(s.x - 440, s.y - 232) if not touch else Vector2(s.x * 0.5 - 210, s.y - 206), pl.vehicle.spec.nome, 24, Color(1, 1, 1, minf(_ct, 1.0)), C if touch else R, 420)
+	elif pl.vehicle:
 		var v := pl.vehicle
 		var c := Vector2(s.x - 120, s.y - 110) if not touch else Vector2(s.x * 0.5, s.y - 84)
 		var top: float = v.spec.top * 3.6 * 1.1
 		var k := clampf(v.speed_kmh() / top, 0.0, 1.0)
 		paint.draw_arc(c, 66, PI * 0.75, PI * 2.25, 40, Color(0.06, 0.01, 0.1, 0.65), 13.0, true)
 		if k > 0.01: paint.draw_arc(c, 66, PI * 0.75, PI * 0.75 + PI * 1.5 * k, 40, UI.CYAN.lerp(UI.PINK, k), 8.0, true)
-		if not v.is_boat and not v.is_air: # conta-giros e marcha
+		if not v.is_boat: # conta-giros e marcha
 			var q := clampf(v.rpm, 0.0, 1.0)
 			paint.draw_arc(c, 80, PI * 0.75, PI * 2.25, 40, Color(0.06, 0.01, 0.1, 0.55), 6.0, true)
 			paint.draw_arc(c, 80, PI * 0.75, PI * 0.75 + PI * 1.5 * maxf(q, 0.01), 40, Color(1, 1, 1, 0.75) if q < 0.86 else Color("ff4545"), 4.0, true)
 			UI.text(paint, c + Vector2(-60, -30), "R" if v.fwd_speed < -0.8 else ("E" if v.gears == 1 else ("N" if v.speed_kmh() < 1.0 and v.throttle == 0.0 else str(v.gear))), 20, UI.GOLD, C, 120)
 		UI.text(paint, c + Vector2(-60, 12), str(int(v.speed_kmh())), 44, UI.WHITE, C, 120)
-		UI.text(paint, c + Vector2(-60, 34), "nós" if v.is_boat else ("km/h  •  %d m" % int(v.altitude()) if v.is_air else "km/h"), 16, UI.DIM, C, 120)
+		UI.text(paint, c + Vector2(-60, 34), "nós" if v.is_boat else "km/h", 16, UI.DIM, C, 120)
 		_bar(c + Vector2(-42, 56), 84, v.hp / 100.0, Color("ffb13d") if v.hp > 30.0 else Color("ff4545"))
 		if _ct > 0.0: UI.text(paint, c + Vector2(-260, -84), v.spec.nome, 24, Color(1, 1, 1, minf(_ct, 1.0)), C if touch else R, 520 if touch else 350)
 	# objetivo e tempo
@@ -209,6 +212,113 @@ func _paint() -> void:
 		for q in 4:
 			var d := Vector2.from_angle(PI * 0.25 + q * PI * 0.5)
 			paint.draw_line(c + d * 9.0, c + d * 19.0, Color("ff4040") if _kill else Color.WHITE, 3.0)
+
+const ROSA: Array[String] = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"]
+
+## instrumentos de voo: horizonte artificial entre a velocidade (com a faixa de estol) e a altitude, manete, trem, proa,
+## avisos, mira dos armados e a pista mais próxima com o farol de rampa (2 brancas e 2 vermelhas = na medida)
+func _voo(c: Vector2, v: Vehicle) -> void:
+	var o := v.voo
+	var heli: bool = v.spec.has("heli")
+	var b := v.global_basis.orthonormalized()
+	var V := v.linear_velocity
+	var sp := V.length()
+	var top: float = v.spec.top * 1.1
+	var r := 56.0
+	var C := HORIZONTAL_ALIGNMENT_CENTER
+	var esc := Color(0.05, 0.02, 0.09, 0.72)
+	paint.draw_style_box(_pbox, Rect2(c - Vector2(172, r + 14), Vector2(344, r * 2.0 + 30)))
+	# horizonte
+	var up := Vector2(b.x.y, -b.y.y)
+	up = up.normalized() if up.length() > 0.02 else Vector2(0, -1)
+	var pit := asin(clampf(-b.z.y, -1.0, 1.0))
+	var h := clampf(pit * r / 0.62, -r * 0.9, r * 0.9)
+	var a0 := acos(clampf(-h / r, -1.0, 1.0))
+	for k in 2:
+		var ax := up if k == 0 else -up
+		var ab := a0 if k == 0 else PI - a0
+		var pts := PackedVector2Array()
+		for i in 25: pts.append(c + ax.rotated(lerpf(-ab, ab, i / 24.0)) * r)
+		paint.draw_colored_polygon(pts, Color("2f86d8") if k == 0 else Color("7a4a26"))
+	var sd := Vector2(-up.y, up.x)
+	var hc := c - up * h
+	var mw := sqrt(maxf(r * r - h * h, 0.0))
+	paint.draw_line(hc - sd * mw, hc + sd * mw, Color.WHITE, 2.0, true)
+	for g: int in [-30, -20, -10, 10, 20, 30]:
+		var q := hc + up * deg_to_rad(g) * r / 0.62
+		if q.distance_to(c) < r - 14.0: paint.draw_line(q - sd * (7.0 if absi(g) % 20 != 0 else 12.0), q + sd * (7.0 if absi(g) % 20 != 0 else 12.0), Color(1, 1, 1, 0.75), 1.5, true)
+	paint.draw_arc(c, r + 1.0, 0, TAU, 48, Color(0.02, 0.01, 0.04, 0.9), 5.0, true)
+	paint.draw_colored_polygon(PackedVector2Array([c + up * (r - 1.0), c + up * (r - 12.0) + sd * 5.0, c + up * (r - 12.0) - sd * 5.0]), Color.WHITE)
+	for g: float in [-1.0, 1.0]:
+		paint.draw_line(c + Vector2(g * 12, 0), c + Vector2(g * 32, 0), UI.GOLD, 4.0, true)
+		paint.draw_line(c + Vector2(g * 12, 0), c + Vector2(g * 12, 6), UI.GOLD, 4.0, true)
+	paint.draw_circle(c, 2.6, UI.GOLD)
+	# velocidade à esquerda, com a faixa de estol
+	var ty := c.y - r
+	var bx := c.x - r - 20.0
+	paint.draw_rect(Rect2(bx, ty, 9, r * 2.0), esc)
+	var kv := clampf(sp / top, 0.0, 1.0)
+	paint.draw_rect(Rect2(bx, ty + r * 2.0 * (1.0 - kv), 9, r * 2.0 * kv), UI.CYAN.lerp(UI.PINK, kv))
+	if not heli:
+		var ke: float = clampf(float(v.spec.voo[0]) / top, 0.0, 1.0)
+		paint.draw_rect(Rect2(bx - 3, ty + r * 2.0 * (1.0 - ke), 3, r * 2.0 * ke), Color("ff4545"))
+	UI.text(paint, Vector2(c.x - 164, c.y + 2), str(int(sp * 3.6)), 30, UI.WHITE if heli or o.solo or sp > float(v.spec.voo[0]) * 1.1 else Color("ff6a5a"), C, 84)
+	UI.text(paint, Vector2(c.x - 164, c.y + 20), "km/h", 14, UI.DIM, C, 84)
+	# altitude e subida à direita
+	var alt := maxf(v.global_position.y, 0.0)
+	UI.text(paint, Vector2(c.x + r + 14, c.y + 2), fmt(int(alt)), 30, UI.WHITE, C, 94)
+	UI.text(paint, Vector2(c.x + r + 14, c.y + 20), "m", 14, UI.DIM, C, 94)
+	var vy := clampf(V.y / 20.0, -1.0, 1.0)
+	var ex := c.x + r + 11.0
+	paint.draw_rect(Rect2(ex, ty, 5, r * 2.0), esc)
+	paint.draw_rect(Rect2(ex, c.y - maxf(vy, 0.0) * r, 5, absf(vy) * r), Color("5fe07a") if vy > 0.0 else Color("ffb13d"))
+	UI.text(paint, Vector2(c.x + r + 14, c.y + 46), "%+.0f m/s" % V.y if absf(V.y) > 0.5 else "nivelado", 14, UI.DIM, C, 94)
+	# manete, trem e casco
+	if not heli:
+		paint.draw_rect(Rect2(c.x - 162, c.y + 34, 80, 8), esc)
+		paint.draw_rect(Rect2(c.x - 162, c.y + 34, 80.0 * o.gas, 8), UI.GOLD if o.fogo < 0.1 else Color("ff7a2a"))
+		UI.text(paint, Vector2(c.x - 164, c.y + 58), "motor %d%%" % roundi(o.gas * 100.0), 13, UI.DIM, C, 84)
+	else: UI.text(paint, Vector2(c.x - 164, c.y + 46), "rotor %d%%" % roundi(v.spool * 100.0), 14, UI.DIM, C, 84)
+	if not v.kind in Voo.FIXO and v.kind != "hidro": UI.text(paint, Vector2(c.x + r + 14, c.y - 34), "TREM", 13, Color("5fe07a") if o.trem < 0.05 else (UI.GOLD if o.trem < 0.95 else Color(1, 1, 1, 0.25)), C, 94)
+	if o.carga > 2.4: UI.text(paint, Vector2(c.x - 164, c.y - 34), "%.1f g" % o.carga, 14, UI.GOLD if o.carga < 6.0 else Color("ff5a5a"), C, 84)
+	_bar(Vector2(c.x - 42, c.y + r + 5), 84, v.hp / 100.0, Color("ffb13d") if v.hp > 30.0 else Color("ff4545"))
+	var pr := fposmod(atan2(-b.z.x, b.z.z), TAU) # 0 = norte (-Z), cresce para leste
+	UI.text(paint, Vector2(c.x - 60, c.y - r - 24), "%s %03d°" % [ROSA[roundi(pr / TAU * 8.0) % 8], roundi(rad_to_deg(pr)) % 360], 16, UI.CYAN, C, 120)
+	var s := paint.size
+	if o.aviso != "" and fmod(G.time, 0.5) < 0.34: UI.text(paint, Vector2(s.x * 0.5 - 400, s.y * 0.30), o.aviso, 34, UI.GOLD if o.aviso.begins_with("PUXE") else Color("ff4d4d"), C, 800)
+	if G.player.cam_mode > 2: return
+	if v.spec.has("armed") and not heli and not o.solo:
+		var m := v.global_position - v.global_basis.z * 700.0
+		if not G.cam.is_position_behind(m):
+			var q := G.cam.unproject_position(m)
+			paint.draw_arc(q, 15.0, 0, TAU, 28, Color(0.5, 1.0, 0.6, 0.85), 2.0, true)
+			paint.draw_circle(q, 2.0, Color(0.5, 1.0, 0.6, 0.95))
+	if not o.solo and o.alt > 20.0: _pista(v)
+
+func _pista(v: Vehicle) -> void:
+	var p := v.global_position
+	var id := Voo.aeroporto(p)
+	var a: Dictionary = Terra.airs[id]
+	var f := Vector2(-v.global_basis.z.x, -v.global_basis.z.z).normalized()
+	var e: Dictionary = {}
+	for q: Dictionary in Voo.cabeceiras(id):
+		var d := Vector2(q.p.x - p.x, q.p.z - p.z)
+		if d.dot(q.d) > 60.0 and f.dot(q.d) > 0.55 and absf(d.cross(q.d)) < 240.0 + d.length() * 0.25: e = q
+	var alvo: Vector3 = e.p if not e.is_empty() else Vector3(a.r.get_center().x, float(a.y) + 12.0, a.r.get_center().y)
+	var d := alvo.distance_to(p)
+	if d > 16000.0 or G.cam.is_position_behind(alvo): return
+	var q := G.cam.unproject_position(alvo) - Vector2(0, 26)
+	if not Rect2(Vector2.ZERO, paint.size).grow(-40.0).has_point(q): return
+	var k := clampf((d - 250.0) / 300.0, 0.0, 1.0)
+	if k <= 0.0: return
+	UI.plane_icon(paint, q, 8.0, 0.0, Color(UI.CYAN, k))
+	UI.text(paint, q + Vector2(-160, -16), "%s  %s" % [String(a.nome).trim_prefix("Aeroporto "), ("%.1f km" % (d / 1000.0)).replace(".", ",") if d > 950.0 else "%d m" % (int(d / 10.0) * 10)], 15, Color(1, 1, 1, k), HORIZONTAL_ALIGNMENT_CENTER, 320)
+	if e.is_empty() or d > 7000.0 or v.spec.has("heli"): return
+	var ang := rad_to_deg(atan2(p.y - alvo.y, Vector2(alvo.x - p.x, alvo.z - p.z).length() + 150.0))
+	for i in 4:
+		var branca: bool = ang > [2.6, 3.4, 4.6, 6.2][3 - i]
+		paint.draw_circle(q + Vector2(-24 + i * 16, -44), 6.5, Color(0, 0, 0, 0.6 * k))
+		paint.draw_circle(q + Vector2(-24 + i * 16, -44), 5.0, Color(1, 1, 1, k) if branca else Color(1, 0.2, 0.2, k))
 
 ## luneta: moldura preta com retículo
 func _scope(c: Vector2, s: Vector2) -> void:

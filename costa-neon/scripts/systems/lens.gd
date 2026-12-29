@@ -81,9 +81,11 @@ func _motion(c: Camera3D, t: Transform3D, dt: float) -> void:
 		var s: Dictionary = pl.vehicle.spec
 		var top: float = maxf(s.get("roof", 1.4), 1.25 if pl.vehicle.is_moto or s.get("open", false) else 0.0) + (0.75 if pl.vehicle.is_moto else 0.35)
 		var side: float = s.w * 0.5 + 0.35
-		if pl.vehicle.is_air: side = maxf(side, s.l * 0.62)
 		half = Vector3(side, (top - 0.07) * 0.5, s.l * 0.5 + 0.3)
 		ctr = Vector3(0, 0.07 + half.y, 0)
+		if pl.vehicle.is_air:
+			half.x = float(s.voo[4]) + 0.4 if s.has("plane") else float(AirMesh.info[pl.vehicle.kind].helices[0][1]) + 0.2
+			half.y += 0.4
 	mb.set_shader_parameter("hero_c", ctr)
 	mb.set_shader_parameter("hero_h", half)
 	var r := Rect2(0.5, 0.5, 0, 0)

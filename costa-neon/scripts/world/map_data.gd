@@ -234,15 +234,23 @@ static func ring_s(p: Vector2) -> float:
 static func beach_w(p: Vector2) -> float:
 	return lerpf(42.0, 98.0, smoothstep(0.45, 0.9, p.x / maxf(p.length(), 1.0)))
 
+## metros até o aterro do aeroporto da capital; negativo em cima dele
+static func fora_aero(p: Vector2) -> float:
+	var q := (p - Terra.AERO.get_center()).abs() - Terra.AERO.size * 0.5
+	return q.max(Vector2.ZERO).length() + minf(maxf(q.x, q.y), 0.0)
+
 static func shore_d(p: Vector2) -> float:
 	if not in_cap(p): return Terra.shore(p.x, p.y)
 	var s := ring_s(p)
 	var d := s - 16.0 - beach_w(p)
-	return d if s < 300.0 else lerpf(d, Terra.shore(p.x, p.y), smoothstep(300.0, 500.0, s))
+	if s > 300.0: d = lerpf(d, Terra.shore(p.x, p.y), smoothstep(300.0, 500.0, s))
+	return minf(d, fora_aero(p) - 4.0)
 
 static func height(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	if not in_cap(p): return Terra.height(x, z)
+	var fa := fora_aero(p) if x > 1000.0 else 1e6
+	if fa <= 0.0: return Terra.AERO_Y
 	var dh := p.distance_to(HILL)
 	if dh < HILL_R:
 		var t := 1.0 - dh / HILL_R
@@ -259,7 +267,8 @@ static func height(x: float, z: float) -> float:
 		y = WATER_Y - minf((s - 16.0 - bw) * 0.075, 17.0)
 	var dl := p.distance_to(LIGHT_HOUSE)
 	if dl < 70.0: y = maxf(y, lerpf(4.5, -6.0, smoothstep(18.0, 70.0, dl)))
-	return y if s < 300.0 else lerpf(y, Terra.base_h(x, z), smoothstep(300.0, 500.0, s))
+	if s > 300.0: y = lerpf(y, Terra.base_h(x, z), smoothstep(300.0, 500.0, s))
+	return y if fa > 10.0 else lerpf(Terra.AERO_Y, y, fa / 10.0) # talude de pedras
 
 ## altura do asfalto (0 nas cidades), com pontes e rodovias
 static func road_y(p: Vector2) -> float:
@@ -267,7 +276,7 @@ static func road_y(p: Vector2) -> float:
 	return r.y if r.x < 9.0 else Terra.town_y(p)
 
 static func place(p: Vector2) -> String:
-	if in_cap(p) and Terra.road_at(p).x > 9.0: return D_NAMES[district(p)]
+	if in_cap(p) and Terra.road_at(p).x > 9.0 and fora_aero(p) > 12.0: return D_NAMES[district(p)]
 	return Terra.place(p)
 
 static func normal(x: float, z: float) -> Vector3:
@@ -281,6 +290,7 @@ static func wave(x: float, z: float, t: float) -> float:
 
 static func district(p: Vector2) -> D:
 	if not in_cap(p): return Terra.district(p)
+	if fora_aero(p) < 6.0: return D.AEROPORTO
 	var s := ring_s(p)
 	if p.distance_to(HILL) < HILL_R + 10.0: return D.MORRO
 	if s > 16.0:

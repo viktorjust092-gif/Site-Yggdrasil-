@@ -145,6 +145,10 @@ func _chao(j: int) -> void:
 		var des := 0.0
 		for q: Vector2 in [Vector2(-10, -10), Vector2(10, -10), Vector2(-10, 10), Vector2(10, 10)]:
 			var e := p + q
+			var fa := MapData.fora_aero(e)
+			if fa < 12.0: # plataforma do aeroporto no mar: grama, com pedras na borda
+				s += (Color(0, 0, 0, 0) if fa < 1.0 else Color(0.1, 0, 0.9, 0)) * 0.25
+				continue
 			if MapData.in_cap(e) and MapData.ring_s(e) < 260.0:
 				var t := MapData.ring_s(e)
 				var k := smoothstep(11.0, 22.0, t)

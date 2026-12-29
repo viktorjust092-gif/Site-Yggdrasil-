@@ -7,7 +7,9 @@ const H := 1024
 const C := 25.0
 const OX := -20000.0
 const OZ := -12800.0
-const AIR := Rect2(-4300, 100, 2000, 520)      ## aeroporto
+const AERO := Rect2(1150, 300, 200, 900)       ## Santos Dumont: aterro no mar em frente à praia da capital
+const AERO_Y := 0.6
+const AERO_Z := 360.0                          ## a ponte de acesso sai da avenida da orla nesta latitude
 const BIO: Array[String] = ["Mar Aberto", "Praia", "Campos", "Mata Atlântida", "Serra", "Sertão Vermelho", "Lavouras", "Cidade", "Comunidade"]
 enum B { MAR, AREIA, CAMPO, MATA, ROCHA, DESERTO, LAVOURA, URBANO, FAVELA }
 
@@ -54,6 +56,7 @@ static func init() -> void:
 			trank[cs[k]] = float(k) / cs.size()
 		t.erase("c")
 	for q: Array in j.airs: airs.append({nome = q[0], r = Rect2(q[1], q[2], q[3], q[4]), t = int(q[5]), y = float(q[6])})
+	_santos(j)
 	exit_list = j.exits
 	for e: Dictionary in exit_list:
 		if e.node: exits[Vector4i(int(e.node[0]), int(e.node[1]), int(e.node[2]), int(e.node[3]))] = true
@@ -93,6 +96,16 @@ static func init() -> void:
 	for k in seg_a.size():
 		var m := (seg_a[k] + seg_b[k]) * 0.5
 		seg_bridge[k] = 1 if m.y - base_h(m.x, m.z) > 6.0 else 0
+
+## aeroporto da capital e a ponte até ele; não passa por bake_world.py para não mexer no sorteio do resto do mapa
+static func _santos(j: Dictionary) -> void:
+	airs.append({nome = "Aeroporto Santos Dumont", r = AERO, t = -2, y = AERO_Y})
+	var x0 := MapData.RING * pow(1.0 - pow(AERO_Z / MapData.RING, 4.0), 0.25)
+	var p := []
+	for k in 8: p.append([lerpf(x0, AERO.position.x + 2.0, k / 7.0), [0.05, 0.05, 0.5, 1.4, 2.2, 2.2, 1.4, AERO_Y + 0.06][k], AERO_Z])
+	j.hw.append({a = 9001, b = 9002, p = p})
+	j.exits.append({id = 9001, node = null, p = [x0, AERO_Z], air = 0})
+	j.exits.append({id = 9002, node = null, p = [AERO.position.x + 2.0, AERO_Z], air = 1})
 
 static func _s16(i: int) -> float: return raw.decode_s16(i * 2)
 

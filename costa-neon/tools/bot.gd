@@ -155,53 +155,289 @@ func t_armas() -> void:
 	ok(killed, "acerta e derruba pedestre")
 	ok(G.pop.pick.items.any(func(q: Variant) -> bool: return q.life > 0.0), "pedestre solta itens")
 
-func t_voo() -> void: ## toda aeronave decola, voa, vira e o jogador salta de paraquedas
+func _eixo(menos: String, mais: String, x: float) -> void:
+	for q: Array in [[menos, -x], [mais, x]]:
+		if q[1] > 0.02: Input.action_press(q[0], minf(q[1], 1.0))
+		elif Input.is_action_pressed(q[0]): Input.action_release(q[0])
+
+func _solta() -> void:
+	for q: String in ["move_forward", "move_back", "move_left", "move_right", "handbrake", "crouch", "sprint", "fire"]: Input.action_release(q)
+
+## piloto do robô: só mexe nos mesmos comandos do jogador
+func _pilota(v: Vehicle, alvo: Vector3, vel: float, vy_max := 9.0) -> void:
+	var p := v.global_position
+	var V := v.linear_velocity
+	var d := Vector2(alvo.x - p.x, alvo.z - p.z)
+	var pr := Vector2(V.x, V.z) if V.length() > 5.0 else Vector2(-v.global_basis.z.x, -v.global_basis.z.z)
+	var e := wrapf(atan2(-d.x, -d.y) - atan2(-pr.x, -pr.y), -PI, PI)
+	var r := clampf(e * 2.0, -1.0, 1.0)
+	_eixo("move_right", "move_left", signf(r) * pow(absf(r), 0.71))
+	var vy := clampf((alvo.y - p.y) / maxf(d.length() / maxf(V.length(), 5.0), 2.5), -vy_max, vy_max)
+	var n := clampf(vy / maxf(V.length(), 8.0) / 0.60 + (vy - V.y) * 0.03, -1.0, 1.0)
+	_eixo("crouch", "handbrake", signf(n) * pow(absf(n), 0.71))
+	_eixo("move_back", "move_forward", clampf((vel - V.length()) * 0.25 - v.acc_l.y * 0.0, -1.0, 1.0) if absf(vel - V.length()) > 1.0 else 0.0)
+
+func t_voo() -> void: ## toda aeronave decola, sobe, curva, estola, faz manobra e pousa na pista
 	G.police.suspended = true
 	G.traffic.enabled = false
-	await go(Vector3(-3300, 0.5, 440))
+	G.pop.enabled = false
+	var tr := OS.get_cmdline_user_args().has("--trace")
+	var so := ""
+	var parte := 0
+	var partes := 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--so="): so = a.substr(5)
+		if a.begins_with("--parte="):
+			parte = int(a.substr(8).get_slice("/", 0))
+			partes = int(a.substr(8).get_slice("/", 1))
+	await go(Vector3(-2520, 0.5, 440))
 	G.traffic.clear_near(pl.global_position, 1e6)
+	var i := -1
 	for k: String in Catalog.ids("air"):
-		if OS.get_cmdline_user_args().has("--trace") and k != "cargueiro" and k != "jato": continue
-		var heli: bool = CarMesh.SPECS[k].has("heli")
+		i += 1
+		if so != "" and k != so: continue
+		if i % partes != parte: continue
+		var spec: Dictionary = CarMesh.SPECS[k]
+		var heli: bool = spec.has("heli")
 		await go(Vector3(-2520, 0.5, 440))
-		var v: Vehicle = G.traffic.take(k, Vector3(-2450, 0.35, 480), PI * 0.5)
+		var v: Vehicle = G.traffic.take(k, Vector3(-2400, 0.4, 480), PI * 0.5)
+		var o := v.voo
 		pl.enter_vehicle(v)
 		await wait(2.5)
-		Input.action_press("move_forward")
-		if heli: Input.action_press("handbrake")
-		else:
-			await wait(9.0)
-			Input.action_press("handbrake")
-		for q in 5:
-			if OS.get_cmdline_user_args().has("--trace"): print("   ", k, " ", v.global_position.round(), " v ", v.linear_velocity.round(), " piso ", v.grounded, " spool ", v.spool, " incl ", snappedf(v.global_rotation.x, 0.01), " ", v.get_colliding_bodies())
-			await wait(1.0)
-		Input.action_release("handbrake")
-		await wait(3.0)
-		var h := v.altitude()
-		var y0 := v.global_rotation.y
-		Input.action_press("move_left")
-		await wait(2.5)
-		Input.action_release("move_left")
-		var dy := absf(angle_difference(y0, v.global_rotation.y))
-		ok(h > 15.0 and dy > 0.6 and not v.dead and v.global_basis.y.y > 0.2, "%s: altura %.0f m, %.0f km/h, curva %.1f rad" % [v.spec.nome, h, v.linear_velocity.length() * 3.6, dy])
-		Input.action_release("move_forward")
+		var y0 := v.global_position.y
+		ok(v.global_basis.y.y > 0.98 and v.linear_velocity.length() < 0.3 and absf(y0 - 0.12) < 0.35, "%s parada na pista: y %.2f, vel %.2f" % [spec.nome, y0, v.linear_velocity.length()])
+		if heli:
+			await _voo_heli(v, tr)
+			continue
+		var vs: float = spec.voo[0]
+		if not OS.get_cmdline_user_args().has("--so-pouso"): await _voo_aviao(v, k, spec, vs, tr)
+		if v.dead: continue
+		# pouso: aproximação de 3 km pelo oeste
 		immortal()
-		if k == "caca":
-			var n0: int = G.pop.active.size()
-			await hold("fire", 0.3)
-			ok(pl.weapons.shots.any(func(q: Dictionary) -> bool: return q.on), "caça dispara míssil (%d)" % n0)
-			pl.exit_vehicle(true)
-			await wait(1.5)
-			await tap("jump")
-			ok(pl.chute.visible, "paraquedas abre")
-			await wait(1.5)
-			var y1 := pl.global_position.y
-			await wait(2.0)
-			ok((y1 - pl.global_position.y) / 2.0 < 7.5, "desce devagar: %.1f m/s" % ((y1 - pl.global_position.y) / 2.0))
-		else: pl.exit_vehicle(true)
+		var D := maxf(1700.0, vs * 60.0)
+		v.global_position = Vector3(-4180.0 - D, 40.0 + D * 0.07, 480.0)
+		G.main.world.focus = v.global_position
+		v.global_basis = Basis(Vector3.UP, -PI * 0.5)
+		v.linear_velocity = Vector3(vs * 1.7, 0, 0)
+		v.angular_velocity = Vector3.ZERO
+		v._pv = v.linear_velocity
+		o.gas = 0.4
+		o.solo = false
+		o.no_ar = 20.0
+		v.spool = 1.0
+		await wait(0.1)
+		var tq := 0.0
+		var hp0 := v.hp
+		for q in 60 * 110:
+			if v.hp < hp0 - 0.5:
+				print("      batida: casco ", v.hp, " em ", v.global_position, " alt ", o.alt, " v ", v.linear_velocity)
+				hp0 = v.hp
+			var P := v.global_position
+			var fal := -4120.0 - P.x
+			if o.solo: break
+			if fal > 0.0: _pilota(v, Vector3(P.x + 260.0, maxf(8.0 + fal * 0.07, 6.0), 480.0), vs * 1.35, 10.0)
+			else: # sobre a pista: corta o motor e deixa descer
+				_pilota(v, Vector3(P.x + 260.0, -30.0, 480.0), vs * 1.05, 3.0)
+			if tr and q % 120 == 0: print("      final ", P.round(), " alt ", snappedf(o.alt, 0.1), " v ", snappedf(v.linear_velocity.length() / vs, 0.01), " vy ", snappedf(v.linear_velocity.y, 0.1), " gas ", snappedf(o.gas, 0.01), " ", o.aviso)
+			await get_tree().physics_frame
+		_solta()
+		var xt := v.global_position.x
+		tq = o.toque
+		Input.action_press("move_back")
+		if tr:
+			var pv := v.linear_velocity
+			for q in 60 * 6:
+				await get_tree().physics_frame
+				var dv := v.linear_velocity - pv
+				pv = v.linear_velocity
+				if q < 1 or dv.length() > 1.2 or q % 60 == 0: print("      solo ", q, " ", v.global_position, " v ", pv, " dv ", dv, " alt ", o.alt, " solo ", o.solo, " gas ", o.gas, " rot ", v.global_rotation)
+		var parou := await until(func() -> bool: return v.linear_velocity.length() < 1.0, 50.0)
+		_solta()
+		ok(parou and v.hp > 85.0 and tq < 3.2 and absf(v.global_position.z - 480.0) < 28.0 and v.global_position.x < -2280.0, "%s pousa em x %.0f a %.1f m/s, para em %.0f m, z %.0f, casco %.0f" % [spec.nome, xt, tq, v.global_position.x - xt, v.global_position.z, v.hp])
+		pl.exit_vehicle(true)
 		G.traffic.release(v)
-		G.traffic.clear_near(v.global_position, 50.0)
 		immortal()
+
+func _voo_aviao(v: Vehicle, k: String, spec: Dictionary, vs: float, tr: bool) -> void:
+	var o := v.voo
+	var x0 := v.global_position.x
+	var t0 := G.time
+	Input.action_press("move_forward")
+	var foi := await until(func() -> bool: return v.linear_velocity.length() > vs * 1.10, 60.0)
+	Input.action_press("handbrake", 0.8)
+	var subiu := await until(func() -> bool: return o.alt > 4.0, 12.0)
+	var dist := absf(v.global_position.x - x0)
+	ok(foi and subiu and dist < 1650.0, "%s decola em %.0f m, %.1f s, a %.0f km/h" % [spec.nome, dist, G.time - t0, v.linear_velocity.length() * 3.6])
+	await wait(8.0)
+	var hs := v.global_position.y
+	await wait(3.0)
+	var sub := (v.global_position.y - hs) / 3.0
+	await until(func() -> bool: return o.alt > 170.0, 40.0)
+	_solta()
+	await wait(3.0)
+	var h1 := v.global_position.y
+	ok(sub > 1.2 and o.alt > 60.0 and not v.dead, "%s sobe a %.1f m/s, altura %.0f m, %.0f km/h, trem %.1f" % [spec.nome, sub, o.alt, v.linear_velocity.length() * 3.6, o.trem])
+	# solta tudo: segue reto e nivelado
+	await wait(4.0)
+	ok(absf(v.global_rotation.z) < 0.12 and absf(v.global_position.y - h1) < 60.0, "%s nivela sozinha: inclinação %.2f, variou %.0f m em 4 s" % [spec.nome, v.global_rotation.z, v.global_position.y - h1])
+	# curva
+	var yy := v.global_rotation.y
+	Input.action_press("move_left")
+	await wait(5.0)
+	Input.action_release("move_left")
+	var gy := absf(angle_difference(yy, v.global_rotation.y))
+	ok(gy > 0.6, "%s curva %.0f graus em 5 s (%.0f km/h, %.1f g)" % [spec.nome, rad_to_deg(gy), v.linear_velocity.length() * 3.6, o.carga])
+	# velocidade máxima nivelado
+	Input.action_press("move_forward")
+	for q in 60 * 25:
+		var P := v.global_position
+		_pilota(v, Vector3(P.x * 0.98, maxf(h1, 160.0), P.z + (-P.z) * 0.02 - v.global_basis.z.z * 400.0) - v.global_basis.z * Vector3(1, 0, 1) * 900.0, 999.0)
+		await get_tree().physics_frame
+		if q % 200 == 0 and tr: print("      ", k, " ", P.round(), " v ", v.linear_velocity.length() * 3.6)
+	var vm := v.linear_velocity.length()
+	ok(vm > float(spec.top) * 0.80, "%s máxima %.0f km/h (anunciada %.0f)" % [spec.nome, vm * 3.6, float(spec.top) * 3.6])
+	_solta()
+	# estol e recuperação
+	var h2 := v.global_position.y
+	Input.action_press("move_back")
+	Input.action_press("handbrake", 0.5)
+	var est := await until(func() -> bool: return o.estol > 0.5, 40.0)
+	var ha := v.global_position.y
+	await wait(1.0)
+	var av := o.aviso
+	_solta()
+	Input.action_press("move_forward")
+	await wait(9.0)
+	_solta()
+	ok(est and not v.dead and v.linear_velocity.length() > vs * 1.1, "%s estola (%s) e recupera perdendo %.0f m" % [spec.nome, av, ha - v.global_position.y])
+	# manobras
+	if spec.has("acro") or k == "jato":
+		Input.action_press("move_forward")
+		for q in 60 * 9:
+			_pilota(v, v.global_position - v.global_basis.z * Vector3(1, 0, 1) * 900.0 + Vector3.UP * (260.0 - v.global_position.y), 999.0)
+			await get_tree().physics_frame
+		_solta()
+		Input.action_press("move_forward")
+		Input.action_press("sprint")
+		Input.action_press("handbrake")
+		var t1 := G.time
+		var inv := await until(func() -> bool: return v.global_basis.y.y < -0.8, 14.0)
+		var volta := await until(func() -> bool: return v.global_basis.y.y > 0.9, 14.0)
+		ok(inv and volta and not v.dead, "%s looping em %.1f s, %.1f g" % [spec.nome, G.time - t1, o.carga])
+		Input.action_release("handbrake")
+		await wait(1.0)
+		Input.action_press("move_left")
+		t1 = G.time
+		inv = await until(func() -> bool: return v.global_basis.y.y < -0.8, 8.0)
+		volta = await until(func() -> bool: return v.global_basis.y.y > 0.9, 8.0)
+		ok(inv and volta, "%s tonneau em %.1f s" % [spec.nome, G.time - t1])
+		_solta()
+		await wait(3.0)
+		ok(absf(v.global_rotation.z) < 0.15, "%s desvira sozinha ao soltar" % spec.nome)
+
+func _voo_heli(v: Vehicle, _tr: bool) -> void:
+	var o := v.voo
+	Input.action_press("handbrake")
+	var s := await until(func() -> bool: return o.alt > 40.0, 15.0)
+	_solta()
+	await wait(2.5)
+	ok(s and v.linear_velocity.length() < 1.5, "%s sobe e para no ar: %.0f m, %.1f m/s" % [v.spec.nome, o.alt, v.linear_velocity.length()])
+	Input.action_press("move_forward")
+	await wait(12.0)
+	ok(v.linear_velocity.length() > float(v.spec.top) * 0.75, "%s avança a %.0f km/h" % [v.spec.nome, v.linear_velocity.length() * 3.6])
+	var yy := v.global_rotation.y
+	Input.action_press("move_left")
+	await wait(3.0)
+	_solta()
+	var gy := absf(angle_difference(yy, v.global_rotation.y))
+	ok(gy > 1.2, "%s curva %.0f graus em 3 s" % [v.spec.nome, rad_to_deg(gy)])
+	await until(func() -> bool: return v.linear_velocity.length() < 2.0, 12.0)
+	Input.action_press("crouch")
+	var p := await until(func() -> bool: return o.solo, 40.0)
+	await wait(1.0)
+	_solta()
+	ok(p and v.hp > 95.0 and v.global_basis.y.y > 0.9, "%s pousa a %.1f m/s, casco %.0f" % [v.spec.nome, o.toque, v.hp])
+	pl.exit_vehicle(true)
+	G.traffic.release(v)
+	immortal()
+
+## fotos em voo com painel: --fv=nome:tipo:x,z,alt:proa:vel:hora:cam[:gesto]|...   gesto: curva, looping, solo, tiro, toque
+func t_fv() -> void:
+	G.police.suspended = true
+	G.traffic.enabled = false
+	var spec := ""
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--fv="): spec = a.substr(5)
+	for q in spec.split("|"):
+		var s := q.split(":")
+		var f := s[2].split_floats(",")
+		var ge: PackedStringArray = s[7].split("+") if s.size() > 7 else PackedStringArray()
+		var y := maxf(MapData.height(f[0], f[1]), 0.0) + f[2]
+		var p := Vector3(f[0], y, f[1])
+		G.sky.hour = s[5].to_float()
+		G.set_opt("touch", "toque" in ge)
+		G.main.world.focus = p
+		await go(Vector3(p.x, y + 0.5, p.z))
+		var v: Vehicle = G.traffic.take(s[1], p, deg_to_rad(-s[3].to_float()))
+		pl.enter_vehicle(v)
+		pl.cam_mode = int(s[6])
+		G.hud._tt = 0.0
+		var vel := s[4].to_float()
+		if vel > 0.0:
+			v.linear_velocity = -v.global_basis.z * vel
+			v._pv = v.linear_velocity
+			v.spool = 1.0
+			v.voo.gas = 0.75
+			v.voo.solo = false
+			v.voo.no_ar = 10.0
+			v.voo.trem = 1.0
+		await loaded()
+		if "acelera" in ge: Input.action_press("move_forward")
+		await wait(1.0)
+		if "fumaca" in ge: pl.rastro.fumaca = true
+		if "curva" in ge: Input.action_press("move_left")
+		if "sobe" in ge: Input.action_press("handbrake")
+		if "desce" in ge: Input.action_press("crouch")
+		if "looping" in ge:
+			Input.action_press("sprint")
+			Input.action_press("handbrake")
+		if "dorso" in ge:
+			Input.action_press("sprint")
+			Input.action_press("move_right")
+			await until(func() -> bool: return v.global_basis.y.y < -0.9, 5.0)
+			Input.action_release("move_right")
+			await wait(0.3)
+		await wait(1.6 if ge.size() > 0 else 0.6)
+		if "longo" in ge: await wait(3.0)
+		G.hud._tt = 0.0
+		await shot(s[0])
+		_solta()
+		pl.exit_vehicle(true)
+		G.traffic.release(v)
+		await wait(0.1)
+	G.set_opt("touch", false)
+
+func t_salto() -> void: ## míssil do caça e paraquedas
+	G.police.suspended = true
+	G.traffic.enabled = false
+	await go(Vector3(-2520, 0.5, 440))
+	var v: Vehicle = G.traffic.take("caca", Vector3(-2450, 300.0, 480), PI * 0.5)
+	pl.enter_vehicle(v)
+	v.linear_velocity = Vector3(-120, 0, 0)
+	v._pv = v.linear_velocity
+	v.voo.gas = 0.7
+	v.spool = 1.0
+	await wait(1.0)
+	await hold("fire", 0.3)
+	ok(pl.weapons.shots.any(func(q: Dictionary) -> bool: return q.on), "caça dispara míssil")
+	pl.exit_vehicle(true)
+	await wait(1.5)
+	await tap("jump")
+	ok(pl.chute.visible, "paraquedas abre")
+	await wait(1.5)
+	var y1 := pl.global_position.y
+	await wait(2.0)
+	ok((y1 - pl.global_position.y) / 2.0 < 7.5, "desce devagar: %.1f m/s" % ((y1 - pl.global_position.y) / 2.0))
+	immortal()
 
 func t_vida() -> void: ## bichos por bioma, caça, onça, aves, barcos, aviões
 	G.police.suspended = true

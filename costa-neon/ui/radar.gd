@@ -47,7 +47,8 @@ func _process(dt: float) -> void:
 	_t = 0.033
 	_tile()
 	var p: Vector3 = G.player.global_position
-	range_m = lerpf(range_m, 170.0 + minf(G.player.vel().length(), 45.0) * 4.0, 0.08)
+	var voa: bool = G.player.vehicle != null and G.player.vehicle.is_air
+	range_m = lerpf(range_m, 170.0 + minf(G.player.vel().length(), 45.0) * 4.0 if not voa else 300.0 + minf(G.player.vel().length(), 100.0) * 4.4, 0.06)
 	mat.set_shader_parameter("center", (Vector2(p.x, p.z) - map_c) / SPAN + Vector2(0.5, 0.5))
 	mat.set_shader_parameter("rot", -G.player.yaw)
 	mat.set_shader_parameter("zoom", range_m * 2.0 / SPAN)
@@ -102,6 +103,15 @@ func _paint() -> void:
 			pts.append(o + Vector2(R, R))
 		if pts.size() > 1: over.draw_polyline(pts, UI.CYAN if ms.is_active() else UI.GOLD, 4.0)
 	for e: Array in Places.LIST: _blip(G.places.pos[e[1]], Places.COLORS[e[0]] if e[0] != "casa" or not G.owned.has(e[1]) else Color.WHITE, 3.5, false, 1)
+	var pp: Vector3 = G.player.global_position
+	var perto := Voo.aeroporto(pp)
+	for i in Terra.airs.size():
+		var ce: Vector2 = Terra.airs[i].r.get_center()
+		var o := _to(ce)
+		if o.length() > R - 8.0:
+			if i != perto or not G.player.vehicle or not G.player.vehicle.is_air: continue
+			o = o.normalized() * (R - 8.0)
+		UI.plane_icon(over, o + Vector2(R, R), 7.0)
 	if not ms.is_active():
 		for m: Dictionary in Missions.INFO: _blip(m.pos, UI.GOLD, 5.0, true)
 	elif ms.target != Vector3.INF: _blip(ms.target, UI.CYAN, 6.0, true)

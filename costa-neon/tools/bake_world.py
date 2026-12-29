@@ -215,6 +215,14 @@ bump = np.clip((qnoise(6) - .52) * 2.6, 0, 1); bump = nd.map_coordinates(bump, [
 hh += np.where(land, bump * 92 * smooth(150, 480, dT) * (1 - smooth(700, 1500, dT)) * smooth(150, 500, di) * smooth(200, 500, dA), 0)
 shoreh = SEA + 1.4 * smooth(0, 70, di)             # praia em frente das cidades do litoral
 hh = np.where(land, hh * (1 - flat) + np.where(goal > .5, goal, shoreh) * flat, hh)
+# rampas de aproximacao: nada de morro colado na cabeceira das pistas
+for r in AIRS:
+    big = r['t'] < 0; z0 = 480. if big else r['z'] + 270.; k, L = (.034, 4600.) if big else (.095, 3600.)
+    for xe, sg in ((r['x'] + 40, -1), (r['x'] + r['w'] - 40, 1)):
+        s_ = (X - xe) * sg; q_ = np.abs(Z - z0)
+        cap = r['y'] + 1.5 + k * s_ + np.maximum(q_ - (110 + .11 * s_), 0) * .42 + smooth(L * .55, L, s_) * 700
+        cap = np.where(s_ > 0, cap, 1e4)
+        hh = np.where(land & (cap < hh + 40), -7. * np.logaddexp(-hh / 7., -cap / 7.), hh)
 hh = np.where(tm | (dT < 45) & (di > 60), lev, hh); hh = np.where(rA, levA, hh)
 gy, gx = np.gradient(hh, C); slope = np.hypot(gx, gy)
 # ---------------- rodovias
@@ -430,6 +438,10 @@ for i, j in town_nodes:
     for a, b in ((1, 0), (0, 1)):
         if (i + a, j + b) in town_nodes: d.line([tuple(v * 2 for v in cell(i * 120, j * 120)), tuple(v * 2 for v in cell((i + a) * 120, (j + b) * 120))], fill=(110, 100, 116), width=1)
 for r in AIRS: d.rectangle([tuple(v * 2 for v in cell(r['x'], r['z'] + r['h'] * .4)), tuple(v * 2 for v in cell(r['x'] + r['w'], r['z'] + r['h'] * .6))], fill=(74, 78, 96), outline=(235, 235, 240))
+# Santos Dumont: aterro no mar em frente a capital (Terra.AERO), com a ponte ate a orla
+d.rectangle([tuple(v * 2 for v in cell(1150, 300)), tuple(v * 2 for v in cell(1350, 1200))], fill=(122, 160, 96), outline=(236, 206, 150))
+d.rectangle([tuple(v * 2 for v in cell(1286, 312)), tuple(v * 2 for v in cell(1334, 1188))], fill=(74, 78, 96))
+d.line([tuple(v * 2 for v in cell(975, 360)), tuple(v * 2 for v in cell(1152, 360))], fill=(255, 244, 214), width=3)
 mp.resize((2048, 1311), Image.LANCZOS).save(A + '/worldmap.png', optimize=True)
 km = sum(24 * (len(h['p']) - 1) for h in HW) / 1000
 print('comunidades', FAV, 'quadras | maior cidade', max(len(t['cel']) for t in T))

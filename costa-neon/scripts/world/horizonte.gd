@@ -247,9 +247,8 @@ func _rodovias() -> void:
 	var b := MB.new()
 	b.col = Color(1, 0, 0)
 	for q in Terra.airs.size():
-		var o: Vector2 = Terra.airs[q].r.position
 		var y: float = Terra.airs[q].y
-		var rs: Array = [Rect2(-4250, 455, 1900, 50), Rect2(-3750, 150, 1470, 180), Rect2(-4234, 328, 28, 128), Rect2(-3314, 328, 28, 128), Rect2(-2424, 328, 28, 128)] if q == 0 else [Rect2(o.x + 40, o.y + 252, 1120, 36), Rect2(o.x, o.y + 55, 1200, 10), Rect2(o.x + 420, o.y + 65, 360, 125), Rect2(o.x + 440, o.y + 190, 22, 62), Rect2(o.x + 738, o.y + 190, 22, 62)]
+		var rs := Wild.pistas(q)
 		for k in rs.size():
 			var r: Rect2 = rs[k]
 			b.col = Color(1.0 if k == 0 else 0.25, 0, 0)
@@ -260,7 +259,7 @@ func _rodovias() -> void:
 					b.u2 = _dona(Vector3(x * 120.0, 0, z * 120.0))
 					var i := b.v.size()
 					for v: Vector2 in [c.position, Vector2(c.end.x, c.position.y), c.end, Vector2(c.position.x, c.end.y)]:
-						b.vert(Vector3(v.x, y + 0.1, v.y), Vector3.UP, Vector2((v.y - r.position.y) / r.size.y * 2.0 - 1.0, v.x - r.position.x))
+						b.vert(Vector3(v.x, y + 0.1, v.y), Vector3.UP, Vector2((v.y - r.position.y) / r.size.y * 2.0 - 1.0, v.x - r.position.x) if r.size.x > r.size.y else Vector2((v.x - r.position.x) / r.size.x * 2.0 - 1.0, v.y - r.position.y))
 					b.tri_i(i, i + 1, i + 2)
 					b.tri_i(i, i + 2, i + 3)
 	_fitas.append(b)

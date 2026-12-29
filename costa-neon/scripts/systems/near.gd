@@ -20,8 +20,9 @@ func _process(dt: float) -> void:
 	var c: Array = []
 	if on:
 		for v in G.traffic.pool:
-			if not v.visible or v.is_boat or v.is_air: continue
+			if not v.visible or v.is_boat: continue
 			var d: float = v.global_position.distance_to(cp) - (12.0 if v.driver == G.player else 0.0)
+			if v.is_air: d = d - v.spec.l * 1.6 if v.driver != G.player else -30.0 # aeronave é grande: conta de mais longe
 			if d < R_CAR + (5.0 if v.hd else 0.0): c.append([d + (0.0 if v.hd else 3.0), v])
 		c.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var keep: Array[Vehicle] = []

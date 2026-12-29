@@ -99,15 +99,21 @@ boat|jet|Jet Pirata|3.2|1.2|1.1|380|13.0|34|1|14500|jet
 boat|iate|Iate Miragem|13.5|3.8|3.4|6500|5.6|24|1|420000|cabin
 boat|pesca|Traineira Santa Rita|9.0|3.0|2.8|4200|4.6|15|1|36000|cabin
 boat|catarina|Ofensiva Offshore|10.2|2.6|1.5|2400|13.5|44|1|155000|
+air|ultraleve|Mosquito Ultraleve|3.6|1.4|3.4|260|6.5|27|1|24000|plane delta
+air|bis|14-Bis de Santos Dumont|8.4|1.0|3.5|290|5.5|21|1|95000|plane bis
+air|cessna|Andorinha 172|8.0|1.2|2.75|1050|8.0|62|1|120000|plane
+air|biplano|Canarinho 1932|6.8|1.0|2.7|820|9.5|56|1|140000|plane acro tail
+air|hidro|Garça Anfíbia|8.2|1.2|4.0|1250|8.4|60|1|175000|plane boia
 air|helico|Beija-Flor 300|9.0|1.9|2.9|1400|9.0|58|1|210000|heli
-air|helivip|Gavião VIP|11.2|2.2|3.3|2600|8.6|68|1|480000|heli
+air|acrobata|Libélula Acrobática|6.4|0.9|2.3|750|14.0|92|1|240000|plane acro tail stripes
+air|helivip|Gavião VIP|11.2|2.2|3.3|2600|8.6|72|1|480000|heli
+air|jatinho|Fragata Bimotor|11.4|1.65|4.2|3600|10.0|98|1|520000|plane
 air|helico_pm|Falcão da Polícia|9.6|2.0|3.0|1700|10.0|66|1|650000|heli armed
-air|cessna|Andorinha 172|8.2|1.3|2.7|1100|9.0|62|1|160000|plane
-air|acrobata|Libélula Acrobática|6.6|1.1|2.2|750|14.0|84|1|240000|plane stripes
-air|jatinho|Fragata Bimotor|11.5|1.7|3.4|3200|10.0|88|1|520000|plane twin
-air|jato|Cometa Executivo|15.0|2.0|4.4|6500|13.0|125|1|1400000|plane jet
-air|cargueiro|Baleia Cargueira|21.0|3.4|6.4|18000|8.0|82|1|2100000|plane twin
-air|caca|Caça Carcará|14.0|1.8|3.9|7800|24.0|170|1|3500000|plane jet armed
+air|jato|Cometa Executivo|15.0|2.0|4.8|6500|13.0|140|1|1400000|plane jet
+air|cargueiro|Baleia Cargueira|21.0|3.4|7.6|24000|7.5|92|1|2100000|plane big
+air|caca|Caça Carcará|14.0|1.9|4.6|7800|26.0|190|1|3500000|plane jet armed acro
+air|boeing|Gigante 900|34.0|3.8|11.4|52000|8.5|150|1|5200000|plane jet big
+air|asa|Asa Negra Furtiva|13.0|2.9|2.8|15000|17.0|170|1|8800000|plane jet armed
 police|viatura|Interceptor|4.80|1.94|1.48|1650|10.4|54|1.42|0|
 police|viatura_suv|Interceptor SUV|5.00|2.04|1.82|2150|9.8|50|1.36|0|
 police|blindado_pm|Blindado Tático|5.60|2.20|2.30|4200|7.8|42|1.25|0|
@@ -124,6 +130,17 @@ const GEO := {
 	"pickup": [-0.20, -0.10, 0.09, 0.12, 1.06, 1.10, 1.10, 0.84, 0.41],
 	"van": [-0.337, -0.21, 0.471, 0.485, 1.20, 1.24, 1.24, 0.92, 0.38],
 }
+
+## voo: [estol m/s, rolagem rad/s, arfagem rad/s, inclinação máxima assistida, envergadura/2, altura do solo ao eixo das asas, recuo do centro da caixa da asa, corda média]
+const VOO := {
+	"ultraleve": [8.0, 1.5, 1.0, 0.80, 5.0, 3.25, 0.2, 1.6], "bis": [7.0, 0.8, 0.6, 0.45, 5.6, 2.4, 0.2, 2.4], "cessna": [17.0, 1.9, 1.1, 0.95, 5.5, 2.05, -0.7, 1.4], "biplano": [14.0, 3.0, 1.7, 1.10, 4.6, 1.8, -0.6, 1.6],
+	"hidro": [17.0, 1.7, 1.0, 0.90, 5.5, 3.30, -0.7, 1.4], "acrobata": [18.0, 5.4, 2.6, 1.15, 3.9, 1.05, -0.3, 1.2], "jatinho": [27.0, 1.7, 0.95, 0.90, 7.3, 1.35, -0.4, 1.8], "jato": [34.0, 1.9, 1.0, 0.95, 7.5, 1.3, 0.8, 2.2],
+	"cargueiro": [30.0, 0.95, 0.62, 0.70, 13.3, 4.25, -0.8, 2.8], "caca": [44.0, 4.4, 2.1, 1.20, 4.4, 1.6, 1.8, 3.4], "boeing": [46.0, 0.85, 0.52, 0.62, 17.0, 3.0, 0.6, 4.6], "asa": [40.0, 1.8, 1.1, 1.00, 12.6, 1.6, 1.6, 4.2],
+}
+
+## pintura de fábrica das aeronaves: principal e secundária
+const COR_AR := {"ultraleve": ["e8154f", "f4f4f0"], "bis": ["8a5a2a", "d9cba4"], "cessna": ["c81e2e", "f4f4f0"], "biplano": ["f2b411", "f1ead6"], "hidro": ["0f7fb8", "f4f4f0"], "helico": ["12a08c", "f4f4f0"], "acrobata": ["2348d8", "f7f3e8"],
+	"helivip": ["23252b", "e9e6df"], "jatinho": ["17356e", "f4f4f0"], "helico_pm": ["0c1230", "f2f2f2"], "jato": ["1d1f26", "f6f4ee"], "cargueiro": ["e8701a", "d8dbdc"], "caca": ["76868f", "c9ced2"], "boeing": ["c2185b", "f7f7f5"], "asa": ["15161a", "2a2d33"]}
 
 static func build() -> Dictionary:
 	var out := {}
@@ -142,6 +159,8 @@ static func build() -> Dictionary:
 		if fam == "air":
 			s.air = true; s.r = 0.3; s.zf = -l * 0.2; s.zr = l * 0.1; s.belt = h * 0.62; s.nose = 0.9
 			for k in fl: s[k] = true
+			s.voo = VOO.get(q[1], VOO.cessna)
+			if COR_AR.has(q[1]): s.cor = Color(COR_AR[q[1]][0]); s.cor2 = Color(COR_AR[q[1]][1])
 		elif fam == "boat":
 			s.boat = true; s.r = 0.3; s.zf = -l * 0.28; s.zr = l * 0.28; s.belt = 1.0
 			if "jet" in fl: s.belt = 0.7

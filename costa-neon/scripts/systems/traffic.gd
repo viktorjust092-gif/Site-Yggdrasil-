@@ -3,7 +3,7 @@ extends Node3D
 ## Tráfego em pool seguindo o grafo viário: mão direita, distância entre carros, semáforos e reação a batidas.
 
 const LANE := 1.9
-const POOL := 46
+const POOL := 62
 
 var pool: Array[Vehicle] = []
 var free_list: Array[Vehicle] = []
@@ -53,7 +53,7 @@ func take(kind: String, p: Vector3, yaw: float, color := Color.TRANSPARENT) -> V
 	v.global_transform = Transform3D(Basis(Vector3.UP, yaw), p)
 	v.setup(kind, color)
 	if v.has_meta("stolen"): v.remove_meta("stolen")
-	for m: String in ["turbo", "gid", "route", "want"]:
+	for m: String in ["turbo", "gid", "route", "want", "livre"]:
 		if v.has_meta(m): v.remove_meta(m)
 	v.set_meta("owned", false)
 	v.reset_physics_interpolation()
@@ -138,7 +138,9 @@ func _spawn_parked(q: Array) -> void:
 	var k: String = q[2] if q.size() > 2 else Catalog.traffic_pick(MapData.district(Vector2(q[0].x, q[0].z)))
 	if q.size() < 3 and CarMesh.SPECS[k].has("big"): return
 	var v := take(k, q[0], q[1])
-	if v: loose.append(v)
+	if v == null: return
+	loose.append(v)
+	if v.is_air and not v.is_cop: v.set_meta("livre", true) # avião de aeroclube: pode pegar sem virar caso de polícia
 
 func _spawn_car() -> void:
 	var pp: Vector3 = G.player.global_position

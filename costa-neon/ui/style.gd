@@ -78,6 +78,14 @@ static func star(ci: CanvasItem, p: Vector2, r: float, c: Color) -> void:
 		v.append(p + Vector2(cos(a), sin(a)) * (r if i % 2 == 0 else r * 0.45))
 	ci.draw_colored_polygon(v, c)
 
+## ícone de aeroporto: avião visto de cima, apontando para `ang`
+static func plane_icon(ci: CanvasItem, p: Vector2, r: float, ang := 0.0, c := CYAN) -> void:
+	ci.draw_circle(p, r * 1.25, Color(0.02, 0.05, 0.10, 0.78))
+	var pts := PackedVector2Array()
+	for q: Vector2 in [Vector2(0, -1), Vector2(0.16, -0.62), Vector2(0.16, -0.22), Vector2(0.95, 0.26), Vector2(0.95, 0.44), Vector2(0.16, 0.20), Vector2(0.12, 0.62), Vector2(0.36, 0.84), Vector2(0.36, 0.98), Vector2(0, 0.86), Vector2(-0.36, 0.98), Vector2(-0.36, 0.84), Vector2(-0.12, 0.62), Vector2(-0.16, 0.20), Vector2(-0.95, 0.44), Vector2(-0.95, 0.26), Vector2(-0.16, -0.22), Vector2(-0.16, -0.62)]:
+		pts.append(p + (q * r).rotated(ang))
+	ci.draw_colored_polygon(pts, c)
+
 static func text(ci: CanvasItem, p: Vector2, t: String, size: int, c: Color, al := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0, bold := true) -> void:
 	var ft := fb if bold else f
 	ci.draw_string_outline(ft, p, t, al, w, size, maxi(4, size / 6), Color(0.05, 0.0, 0.08, 0.75 * c.a))
