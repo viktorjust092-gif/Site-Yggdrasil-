@@ -17,7 +17,9 @@ var yo := 0.0                ## cota do chão da cidade
 var boxes := PackedFloat32Array()    ## volumes: valem até o chunk sair
 var bits := PackedFloat32Array()     ## peças finas: muros, frisos, lajes de sacada
 var cyls := PackedFloat32Array()
-var lod := PackedFloat32Array()      ## só para tools/bake_city.gd: volumes que aparecem de longe
+var lod := PackedFloat32Array()      ## só para tools/bake_far.gd: volumes que aparecem de longe (12 números cada)
+var fila := -1                       ## fileira de casas em construção, gravada em lod
+var filas := -1
 var props := {}                      ## nome -> buffer (12 xf + 4 custom)
 var kits: Array[Dictionary] = [{}, {}, {}, {}] ## por quadrante: peça 3D de perto -> buffer (12 xf + 4 cor), ver Near
 var glows := {}                      ## nome -> buffer (12 xf + 4 cor)
@@ -99,13 +101,13 @@ func box(p: Vector3, s: Vector3, c: Color, mode: int, solid := false, yaw := 0.0
 	var cu := Color(mode, sd if sd >= 0.0 else rng.randf(), style, extra)
 	var fino := mode != 2 and mode != 7 and minf(s.x, minf(s.y, s.z)) < 0.95 and s.x * s.y * s.z < 26.0 and maxf(s.y, 0.0) < 9.0
 	_push(bits if fino else boxes, t, c, cu)
-	if buildings_only and s.y > 2.3 and s.x > 3.6 and s.z > 3.6 and mode in [0, 1, 3, 4, 5]: lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, mode])
+	if buildings_only and s.y > 2.3 and s.x > 3.6 and s.z > 3.6 and mode in [0, 1, 3, 4, 5]: lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, mode, fila])
 	if solid: cols.append([t.origin, s, yaw, 0])
 
 ## telhado: roof duas águas (cumeeira em X), roof4 quatro águas, roof1 uma água caindo para +Z
 func roof(kind: String, p: Vector3, yaw: float, s: Vector3, c: Color) -> void:
 	_push16(props, kind, Transform3D(Basis(Vector3.UP, yaw).scaled_local(s), p), Color(c.r, c.g, c.b, 1.0))
-	if buildings_only and kind != "roof1": lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, 10 if kind == "roof" else 11])
+	if buildings_only and kind != "roof1": lod.append_array([p.x, p.y, p.z, s.x, s.y, s.z, yaw, c.r, c.g, c.b, 10 if kind == "roof" else 11, fila])
 
 ## peça 3D que só existe perto da câmera
 func kit(k: String, p: Vector3, yaw: float, s: Vector3, c: Color) -> void:
@@ -123,7 +125,7 @@ func calco(fc: Vector2, g: Vector2, u: float, v0: float, v1: float, w: float) ->
 func cyl(p: Vector3, r: float, h: float, c: Color, mode: int, solid := false, style := 0.5, extra := 0.0) -> void:
 	var t := Transform3D(Basis.from_scale(Vector3(r * 2, h, r * 2)), p + Vector3(0, h * 0.5, 0))
 	_push(cyls, t, c, Color(mode, rng.randf(), style, extra))
-	if buildings_only and h > 4.0 and r > 2.0 and mode != 2: lod.append_array([p.x, p.y, p.z, r * 1.8, h, r * 1.8, 0.0, c.r, c.g, c.b, mode])
+	if buildings_only and h > 4.0 and r > 2.0 and mode != 2: lod.append_array([p.x, p.y, p.z, r * 1.8, h, r * 1.8, 0.0, c.r, c.g, c.b, mode, fila])
 	if solid: cols.append([t.origin, Vector3(r * 2, h, r * 2), 0.0, 1])
 
 func prop(k: String, p: Vector3, yaw := 0.0, sc := 1.0, custom := Color.BLACK) -> void:

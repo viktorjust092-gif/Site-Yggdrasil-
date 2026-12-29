@@ -22,6 +22,8 @@ func _ready() -> void:
 		await call("t_" + t)
 		print("   nós %d, órfãos %d, RAM %.0f MB, pico %.0f MB" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), OS.get_static_memory_usage() / 1048576.0, OS.get_static_memory_peak_usage() / 1048576.0])
 	print("RESULTADO: %d verificações, %d falhas" % [checks, fails])
+	# com janela, o Godot 4.5.1 às vezes trava ao encerrar as threads internas; as fotos já estão salvas
+	if DisplayServer.get_name() != "headless": OS.kill(OS.get_process_id())
 	get_tree().quit(1 if fails > 0 else 0)
 
 func ok(c: bool, t: String) -> void:
@@ -41,7 +43,7 @@ func until(f: Callable, s: float) -> bool:
 ## espera os chunks em tempo real: sem desenhar, os quadros passam rápido demais para as threads
 func loaded(ms := 15000) -> void:
 	var t := Time.get_ticks_msec()
-	while not G.world.all_loaded() and Time.get_ticks_msec() - t < ms: await get_tree().process_frame
+	while not (G.world.all_loaded() and G.world.horizonte.pronto()) and Time.get_ticks_msec() - t < ms: await get_tree().process_frame
 
 func hold(a: String, s: float) -> void:
 	Input.action_press(a)
@@ -1063,7 +1065,7 @@ func _view(n: String, p: Vector3, look: Vector3, h := 17.2) -> void:
 	G.main.world.force_load(p)
 	pl.visible = false
 	var c := Camera3D.new()
-	c.far = 14000.0
+	c.far = 52000.0
 	c.fov = 68.0
 	add_child(c)
 	c.look_at_from_position(p, look)
@@ -1168,7 +1170,7 @@ func t_g4() -> void: ## aeronaves
 	var ks := Catalog.ids("air")
 	for i in ks.size(): G.traffic.take(ks[i], Vector3(-3330.0 + (i % 5) * 24.0, 0.3, 255.0 + (i / 5) * 32.0), PI * 0.8)
 	var c := Camera3D.new()
-	c.far = 14000.0
+	c.far = 52000.0
 	c.fov = 62.0
 	add_child(c)
 	c.look_at_from_position(Vector3(-3282, 14, 322), Vector3(-3282, 1, 262))
@@ -1272,7 +1274,7 @@ func t_g8() -> void: ## controles de toque no helicóptero e modo Leve
 ## câmera livre com o jogo rodando; o jogador continua no mundo
 func _cam(p: Vector3, look: Vector3, fov := 45.0) -> Camera3D:
 	var c := Camera3D.new()
-	c.far = 14000.0
+	c.far = 52000.0
 	c.near = 0.05
 	c.fov = fov
 	add_child(c)
@@ -1442,8 +1444,27 @@ func t_ver() -> void:
 		await loaded()
 		await wait(0.8)
 		await shot(s[0])
+		if "--semchunk" in OS.get_cmdline_user_args(): # a mesma vista só com o horizonte, para comparar cor e volume
+			for k: Vector2i in G.world.chunks: G.world.chunks[k].visible = false
+			G.field.visible = false
+			G.world.mask.fill(Color(0, 0, 0))
+			G.world.mask_tex.update(G.world.mask)
+			await shot(s[0] + "_longe")
+			for k: Vector2i in G.world.chunks: G.world.chunks[k].visible = true
+			G.field.visible = true
+			for k: Vector2i in G.world.chunks: G.world._mask(k, G.world.chunks[k].has_ground)
 	pl.visible = true
 	G.hud.visible = true
+
+## encerra no meio do carregamento: as threads em andamento não podem derrubar o programa
+func t_sair() -> void:
+	await go(Vector3(300, 1, 300))
+	var alvo: Array = [Vector3(-8000, 1, 4000), Vector3(11000, 1, -5000), Vector3(3000, 1, 9000), Vector3(-13000, 41, -700)]
+	for p: Vector3 in alvo:
+		pl.global_position = p
+		G.main.world.focus = p
+		await wait(0.3)
+	ok(true, "saída com tarefas em andamento")
 
 ## custo de gerar e montar chunks de cada tipo de lugar
 func t_custo() -> void:

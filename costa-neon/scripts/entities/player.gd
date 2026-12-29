@@ -101,7 +101,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.fov = 68.0
 	cam.near = 0.12
-	cam.far = 14000.0
+	cam.far = 52000.0
 	arm.add_child(cam)
 
 func apply_look() -> void:

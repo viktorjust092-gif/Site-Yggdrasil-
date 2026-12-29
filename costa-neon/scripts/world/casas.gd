@@ -87,6 +87,9 @@ static func fileira(c: ChunkData, fc: Vector2, g: Vector2, w: float, d: float, s
 	var lw := w / n
 	var muro := VIVO[r.randi() % 10].lerp(Color("efe6d6"), 0.6)
 	var t := Vector2(-g.y, g.x)
+	var antes := c.fila
+	c.filas += 1
+	c.fila = c.filas
 	for i in n:
 		var u := (i + 0.5) * lw - w * 0.5
 		var m := fc + t * u - g * d * 0.5
@@ -99,6 +102,7 @@ static func fileira(c: ChunkData, fc: Vector2, g: Vector2, w: float, d: float, s
 		elif st == DENSO and r.randf() < 0.7: predinho(c, fc, g, u, lw, d)
 		elif r.randf() < 0.05: terreno(c, fc, g, u, lw, d)
 		else: casa(c, fc, g, u, lw, d, st, muro)
+	c.fila = antes
 
 ## quintal: árvore, piscina, varal, edícula ou horta
 static func fundos(c: ChunkData, fc: Vector2, g: Vector2, u: float, lw: float, v0: float, d: float, st: int) -> void:

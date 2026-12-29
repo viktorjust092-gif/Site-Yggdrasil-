@@ -1,6 +1,6 @@
 class_name World
 extends Node3D
-## Streaming de chunks (geração em WorkerThreadPool + montagem escalonada), skyline distante e oceano.
+## Streaming de chunks (geração em WorkerThreadPool + montagem escalonada), horizonte e oceano.
 
 var chunks := {}                ## Vector2i -> Chunk
 var pending := {}               ## Vector2i -> task id
@@ -10,7 +10,8 @@ var mutex := Mutex.new()
 var center := Vector2i(999, 999)
 var focus := Vector3.ZERO
 var ocean: MeshInstance3D
-var far: Array[MeshInstance3D] = []
+var far: MeshInstance3D            ## grade de 30 m
+var horizonte: Horizonte
 var far_task := -1
 var far_out: Array = []
 var far_at := Vector2(1e9, 1e9)
@@ -27,12 +28,13 @@ func _ready() -> void:
 	_build_ocean()
 	mask = Image.create(32, 32, false, Image.FORMAT_R8)
 	mask_tex = ImageTexture.create_from_image(mask)
-	Mats.m.far.set_shader_parameter("mask_tex", mask_tex)
-	for k in 3:
-		var mi := MeshInstance3D.new()
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		far.append(mi)
+	for k in Mats.MASCARA: Mats.m[k].set_shader_parameter("mask_tex", mask_tex)
+	horizonte = Horizonte.new()
+	add_child(horizonte)
+	far = MeshInstance3D.new()
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far.set_instance_shader_parameter("fina", 1.0)
+	add_child(far)
 	_far_gen(Vector2.ZERO)
 	_far_apply()
 
@@ -80,6 +82,13 @@ func _update_set() -> void:
 		if pending.size() >= 3: break
 		var cd := ChunkData.new(k.x, k.y)
 		pending[k] = WorkerThreadPool.add_task(_gen.bind(cd), false, "chunk")
+
+## nenhuma thread pode continuar depois que a árvore é desmontada
+func _exit_tree() -> void:
+	for k: Vector2i in pending: WorkerThreadPool.wait_for_task_completion(pending[k])
+	pending.clear()
+	if far_task >= 0: WorkerThreadPool.wait_for_task_completion(far_task)
+	far_task = -1
 
 func _gen(cd: ChunkData) -> void:
 	cd.build()
@@ -181,7 +190,7 @@ func _mask(k: Vector2i, on: bool) -> void:
 # ---------------------------------------------------------------- oceano e terreno distante
 func _build_ocean() -> void:
 	var b := MB.new()
-	var rad: Array[float] = [0.5, 4, 8, 13, 19, 27, 37, 50, 68, 92, 125, 170, 240, 350, 550, 900, 1600, 2800, 5200, 9000, 15000]
+	var rad: Array[float] = [0.5, 4, 8, 13, 19, 27, 37, 50, 68, 92, 125, 170, 240, 350, 550, 900, 1600, 2800, 5200, 9000, 16000, 28000, 50000]
 	var k := 56
 	for r in rad.size():
 		for q in k:
@@ -196,76 +205,68 @@ func _build_ocean() -> void:
 	ocean = MeshInstance3D.new()
 	ocean.mesh = b.commit(Mats.m.water)
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ocean.custom_aabb = AABB(Vector3(-15000, -3, -15000), Vector3(30000, 6, 30000))
+	ocean.custom_aabb = AABB(Vector3(-50000, -3, -50000), Vector3(100000, 6, 100000))
 	ocean.sorting_offset = -500.0
 	add_child(ocean)
 
-## três grades concêntricas (30, 180 e 600 m) presas a posições fixas do mundo, para o horizonte não tremer
-const FAR := [[30.0, 40], [180.0, 20], [600.0, 20]]
+## grade de 30 m em volta do jogador, em pedaços de uma quadra (o shader esconde os que já têm chunk);
+## além dela valem os ladrilhos fixos de Horizonte
+const PED := 10                 ## quadras para cada lado do centro
 
 func _far_gen(c: Vector2) -> void:
-	var out := []
-	var hole := Rect2()
-	for l in FAR.size():
-		var cell: float = FAR[l][0]
-		var n: int = FAR[l][1]
-		var nxt: float = FAR[mini(l + 1, 2)][0]
-		var o := (c / nxt).round() * nxt - Vector2(n, n) * cell
-		var b := MB.new()
-		var w := n * 2 + 1
-		var hs := PackedFloat32Array()
-		var land := false
-		for j in w:
-			for i in w:
-				var p := o + Vector2(i, j) * cell
-				var h := MapData.height(p.x, p.y) if absf(p.x) < 21000.0 and absf(p.y) < 13400.0 else -30.0
-				hs.append(h)
-				if h > -20.0: land = true
-		for j in w:
-			for i in w:
-				var p := o + Vector2(i, j) * cell
-				var k := j * w + i
-				var nn := Vector3(hs[j * w + maxi(i - 1, 0)] - hs[j * w + mini(i + 1, w - 1)], 2.0 * cell, hs[maxi(j - 1, 0) * w + i] - hs[mini(j + 1, w - 1) * w + i]).normalized()
-				b.col = Color(1.0 if not MapData.in_cap(p) and Terra.town_at(p) >= 0 else 0.0, 0, 0)
-				# em vales e cristas a malha grossa passaria por cima da fina: rebaixa conforme a curvatura
-				var av := (hs[j * w + maxi(i - 1, 0)] + hs[j * w + mini(i + 1, w - 1)] + hs[maxi(j - 1, 0) * w + i] + hs[mini(j + 1, w - 1) * w + i]) * 0.25
-				b.vert(Vector3(p.x, hs[k] - 0.5 - l * 2.0 - minf(absf(av - hs[k]) * 0.9, 14.0), p.y), nn)
-		for j in w - 1:
-			for i in w - 1:
-				var r := Rect2(o + Vector2(i, j) * cell, Vector2(cell, cell))
-				if l > 0 and hole.encloses(r): continue
-				var a := j * w + i
-				if hs[a] < -20.0 and hs[a + 1] < -20.0 and hs[a + w] < -20.0 and hs[a + w + 1] < -20.0: continue
-				b.tri_i(a, a + 1, a + w + 1)
-				b.tri_i(a, a + w + 1, a + w)
-		if l < 2: # saia na borda externa contra frestas entre níveis
-			var dp := 45.0 if l == 0 else 130.0
-			for e in 4:
-				for q in w - 1:
-					var a := (0 if e == 0 else w - 1) * w + q if e < 2 else q * w + (0 if e == 2 else w - 1)
-					var c2 := a + (1 if e < 2 else w)
-					if hs[a] < -8.0 and hs[c2] < -8.0: continue
-					var i := b.v.size()
-					b.col = b.c[a]
-					for v: int in [a, c2]: b.vert(b.v[v], b.n[v])
-					for v: int in [c2, a]: b.vert(b.v[v] - Vector3(0, dp, 0), b.n[v])
-					for v: int in [i, i + 1, i + 2, i, i + 2, i + 3]: b.ix.append(v)
-					for v: int in [i, i + 2, i + 1, i, i + 3, i + 2]: b.ix.append(v)
-		hole = Rect2(o, Vector2(n, n) * cell * 2.0).grow(-FAR[mini(l + 1, 2)][0])
-		out.append(b if land and not b.ix.is_empty() else null)
-	far_out = out
+	var ce := (c / 120.0).round()
+	var n := (PED * 2 + 1) * 4
+	var w := n + 3
+	var o := ce * 120.0 - Vector2.ONE * (PED * 120.0 + 60.0)
+	var hs := PackedFloat32Array()
+	hs.resize(w * w)
+	for j in w:
+		for i in w: hs[j * w + i] = MapData.height(o.x + (i - 1) * 30.0, o.y + (j - 1) * 30.0)
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var t := PackedInt32Array()
+	for pz in PED * 2 + 1:
+		for px in PED * 2 + 1:
+			var base := v.size()
+			var key := Vector2(posmod(int(ce.x) - PED + px, 32), posmod(int(ce.y) - PED + pz, 32))
+			for j in 5:
+				for i in 5:
+					var k := (pz * 4 + j + 1) * w + px * 4 + i + 1
+					# em vales e cristas a malha grossa passaria por cima da fina: rebaixa conforme a curvatura
+					var av := (hs[k - 1] + hs[k + 1] + hs[k - w] + hs[k + w]) * 0.25
+					v.append(Vector3(o.x + (px * 4 + i) * 30.0, hs[k] - 0.5 - minf(absf(av - hs[k]) * 0.9, 14.0), o.y + (pz * 4 + j) * 30.0))
+					uv.append(key)
+			for j in 4:
+				for i in 4:
+					var a := base + j * 5 + i
+					if v[a].y < -14.0 and v[a + 1].y < -14.0 and v[a + 5].y < -14.0 and v[a + 6].y < -14.0: continue
+					t.append_array([a, a + 1, a + 6, a, a + 6, a + 5])
+			for e in 4: # saia na borda de fora
+				if (e == 0 and pz > 0) or (e == 1 and pz < PED * 2) or (e == 2 and px > 0) or (e == 3 and px < PED * 2): continue
+				for q in 4:
+					var a := base + ((0 if e == 0 else 20) + q if e < 2 else q * 5 + (0 if e == 2 else 4))
+					var b := a + (1 if e < 2 else 5)
+					if v[a].y < -14.0 and v[b].y < -14.0: continue
+					var i := v.size()
+					v.append(v[a] - Vector3(0, 45, 0))
+					v.append(v[b] - Vector3(0, 45, 0))
+					uv.append(key)
+					uv.append(key)
+					if e == 0 or e == 3: t.append_array([a, i, i + 1, a, i + 1, b])
+					else: t.append_array([a, i + 1, i, a, b, i + 1])
+	far_out = [v, uv, t, ce * 120.0]
 	far_at = c
 
 func _far_apply() -> void:
-	for l in 3:
-		var b: MB = far_out[l]
-		far[l].mesh = b.commit(Mats.m.far) if b else null
+	var m := ArrayMesh.new()
+	if not far_out[2].is_empty():
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = far_out[0]
+		arr[Mesh.ARRAY_TEX_UV] = far_out[1]
+		arr[Mesh.ARRAY_INDEX] = far_out[2]
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		m.surface_set_material(0, Mats.m.far)
+	far.mesh = m
+	Mats.m.far.set_shader_parameter("perto", Vector3(far_out[3].x, far_out[3].y, PED * 120.0 + 60.0))
 	far_out = []
-
-func _exit_tree() -> void:
-	if far_task >= 0: WorkerThreadPool.wait_for_task_completion(far_task)
-	for k: Vector2i in pending: WorkerThreadPool.wait_for_task_completion(pending[k])
-
-## altura do chão jogável: relevo + calçadas; para spawns
-static func ground_y(p: Vector3) -> float:
-	return MapData.height(p.x, p.z)

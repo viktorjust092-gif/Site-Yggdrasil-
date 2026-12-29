@@ -38,7 +38,6 @@ func sujar() -> void: for k in kinds: dirty[k] = true
 func _process(_dt: float) -> void:
 	if G.cam == null: return
 	var cp := G.cam.global_position
-	RenderingServer.global_shader_parameter_set("g_cam", cp)
 	# no máximo dois tipos por quadro; depois de um salto da câmera, todos
 	var n := kinds.size() if at[kinds[0]].distance_to(cp) > 60.0 else 2
 	for q in kinds.size():

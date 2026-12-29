@@ -23,7 +23,7 @@ void fragment() {
 	float wet = smoothstep(0.15, -1.3, wp.y - 0.25 * sin(g_time * 0.5 + m * 6.0));
 	vec3 col[4];
 	col[0] = mix(vec3(0.70, 0.55, 0.36), vec3(0.86, 0.72, 0.51), m * 0.7 + f * 0.3) * mix(1.0, 0.50, wet);
-	col[1] = mix(mix(vec3(0.085, 0.175, 0.035), vec3(0.19, 0.29, 0.065), f), vec3(0.33, 0.31, 0.12), smoothstep(0.52, 0.76, m) * 0.55);
+	col[1] = mix(mix(vec3(0.075, 0.140, 0.032), vec3(0.172, 0.235, 0.062), f), vec3(0.33, 0.31, 0.12), smoothstep(0.52, 0.76, m) * 0.55);
 	// calçadão de pedra portuguesa na orla e em alguns quarteirões do centro
 	float rs = ring_s(wp.xz);
 	bool port = (rs > 6.0 && rs < 60.0) || (rs < 0.0 && hash2(floor(wp.xz / 240.0 + 0.5) + 7.0) > 0.72);

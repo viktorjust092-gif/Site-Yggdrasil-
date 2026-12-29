@@ -24,7 +24,7 @@ void vertex() {
 	az = normalize(mv[2].xyz);
 }
 void fragment() {
-	vec3 c = COLOR.rgb * (e.y > 7.5 ? cu.rgb : vec3(1.0));
+	vec3 c = COLOR.rgb * (e.y > 7.5 ? pint(cu.rgb) : vec3(1.0));
 	vec3 no = normalize(on);
 	int id = det_id(COLOR.a);
 	ROUGHNESS = 0.55;

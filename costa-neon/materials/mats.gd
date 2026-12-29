@@ -41,7 +41,14 @@ static func init() -> void:
 
 	m.road = _sh("road", {noise_tex = tex.macro})
 	m.ground = _sh("ground", {noise_tex = tex.macro})
-	m.far = _sh("far_ground", {noise_tex = tex.macro, map_tex = load("res://assets/worldmap.png"), shore_tex = _shore()})
+	m.far = _sh("far_ground", {noise_tex = tex.macro})
+	m.far_road = _sh("far_road", {})
+	m.city = _sh("far_city", {})
+	m.city_far = _sh("far_city", {longe = true})
+	m.arvore = _sh("far_tree", {})
+	m.luzes = _sh("luzes", {})
+	m.luzes.render_priority = 4
+	_shore()
 	m.water = _sh("water", {wave_n = tex.water_n, noise_tex = tex.macro, shore_tex = tex.shore})
 	m.facade = _sh("facade", {noise_tex = tex.macro, sign_tex = load("res://assets/signs.png")})
 	m.prop = _sh("prop", {})
@@ -73,6 +80,9 @@ static func init() -> void:
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky.gdshader")
 	sky_mat.set_shader_parameter("cloud_tex", tex.cloud)
+
+## quem consulta a máscara de chunks montados
+const MASCARA := ["far", "far_road", "city", "city_far", "arvore", "luzes"]
 
 static func _shore() -> ImageTexture:
 	tex.shore = ImageTexture.create_from_image(Terra.shore_image())

@@ -56,7 +56,7 @@ func _ready() -> void:
 	add_child(G.touch_ui)
 	G.touch_ui.process_mode = PROCESS_MODE_PAUSABLE
 	pano = Camera3D.new()
-	pano.far = 14000.0
+	pano.far = 52000.0
 	pano.fov = 62.0
 	add_child(pano)
 	G.quality_changed.connect(_quality)

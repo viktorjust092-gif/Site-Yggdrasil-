@@ -85,7 +85,7 @@ vec3 room(vec2 p, vec3 d, vec3 rm, float h, bool shop, vec3 lamp) {
 }
 void fragment() {
 	int md = int(cu.x + 0.5);
-	vec3 base = COLOR.rgb;
+	vec3 base = md == 2 ? COLOR.rgb : pint(COLOR.rgb);
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wp);
 	float dist = distance(CAMERA_POSITION_WORLD, wp);
 	float n = texture(noise_tex, wp.xz * 0.05 + wp.y * 0.043).r;
@@ -137,7 +137,7 @@ void fragment() {
 		col = mix(col, vec3(0.34, 0.20, 0.10), worn * 0.7);
 		lay = D_TERRA; ns = 0.8; rough = 0.95;
 	} else if (roof > 0.5) {
-		col = md == 4 ? base : mix(base * 0.55, vec3(0.42, 0.41, 0.40), 0.55) * (0.8 + 0.35 * n);
+		col = md == 4 ? base : mix(base * 0.6, vec3(0.34, 0.33, 0.32), 0.55) * (0.8 + 0.35 * n);
 	} else if (md == 4) {
 		col = mix(col, vec3(0.30, 0.13, 0.06), smoothstep(0.60, 0.80, grime) * 0.7);
 		rough = 0.55;

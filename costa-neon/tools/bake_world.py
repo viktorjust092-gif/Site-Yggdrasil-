@@ -60,6 +60,10 @@ ring = (np.abs(X / 980) ** 4 + np.abs(Z / 980) ** 4) ** .25
 city = ring < 1.09
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+E = np.random.RandomState(5)                         # o litoral fecha antes da borda do mapa: nada de terra cortada
+en = nd.zoom(E.rand(H // 24 + 3, W // 24 + 3), 24, order=3, mode='nearest')[:H, :W] * .65 + nd.zoom(E.rand(H // 8 + 3, W // 8 + 3), 8, order=3, mode='nearest')[:H, :W] * .35
+bd = np.minimum(X - OX, np.minimum(-OX - X, np.minimum(Z - OZ, -OZ - Z)))
+land &= bd > 250 + 480 * np.clip(en, 0, 1)
 ridge = 1 - np.abs(fbm(96, 6) * 2 - 1) * 2.2
 hills = fbm(48, 6)
 wet = fbm(72, 4)

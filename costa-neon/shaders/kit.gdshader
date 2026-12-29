@@ -17,7 +17,7 @@ varying flat vec3 ax;
 varying flat vec3 ay;
 varying flat vec3 az;
 void vertex() {
-	tinta = INSTANCE_CUSTOM.rgb;
+	tinta = pint(INSTANCE_CUSTOM.rgb);
 	e = UV2;
 	fino = 1.0;
 	float d = distance(MODEL_MATRIX[3].xyz, g_cam);

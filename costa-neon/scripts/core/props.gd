@@ -7,6 +7,9 @@ static func init() -> void:
 	if not mesh.is_empty(): return
 	mesh.box = _unit_box()
 	mesh.cyl = _unit_cyl()
+	mesh.casa = _casa()
+	mesh.ponto = _quad_xy()
+	mesh.copa = _copa()
 	mesh.palm = _palm(14, 6, true)
 	mesh.palm_lo = _palm(10, 3, false)
 	mesh.tree = _tree(1)
@@ -100,6 +103,55 @@ static func _unit_box() -> ArrayMesh:
 			var o := nn * 0.5
 			b.quad(o - h * 0.5 - w * 0.5, o + h * 0.5 - w * 0.5, o + h * 0.5 + w * 0.5, o - h * 0.5 + w * 0.5, nn, true)
 	return b.commit(Mats.m.facade)
+
+## caixa unitária com base em y = 0 e telhado de duas águas que o shader levanta; UV2: parte e cumeeira (far_city.gdshader)
+static func _casa() -> ArrayMesh:
+	var b := MB.new()
+	for q: Array in [[Vector3.RIGHT, Vector3.BACK], [Vector3.LEFT, Vector3.BACK], [Vector3.BACK, Vector3.RIGHT], [Vector3.FORWARD, Vector3.RIGHT]]:
+		var o: Vector3 = q[0] * 0.5
+		var h: Vector3 = q[1] * 0.5
+		b.u2 = Vector2.ZERO
+		b.quad(o - h, o + h, o + h + Vector3.UP, o - h + Vector3.UP, q[0], true)
+	for s: float in [-1.0, 1.0]:
+		b.u2 = Vector2(1, 0)
+		var nn := Vector3(0, 0.8, s * 0.6)
+		var i := b.vert(Vector3(-0.5, 1, s * 0.5), nn, Vector2(0, 0))
+		b.vert(Vector3(0.5, 1, s * 0.5), nn, Vector2(1, 0))
+		b.u2 = Vector2(1, 1)
+		b.vert(Vector3(0.5, 1.3, 0), nn, Vector2(1, 1))
+		b.vert(Vector3(-0.5, 1.3, 0), nn, Vector2(0, 1))
+		b.tri_i(i, i + 1, i + 2)
+		b.tri_i(i, i + 2, i + 3)
+		b.u2 = Vector2(2, 0)
+		i = b.vert(Vector3(s * 0.5, 1, -0.5), Vector3(s, 0, 0), Vector2(0, 1))
+		b.vert(Vector3(s * 0.5, 1, 0.5), Vector3(s, 0, 0), Vector2(1, 1))
+		b.u2 = Vector2(2, 1)
+		b.vert(Vector3(s * 0.5, 1.3, 0), Vector3(s, 0, 0), Vector2(0.5, 1))
+		b.tri_i(i, i + 1, i + 2)
+	return b.commit(null)
+
+static func _quad_xy() -> ArrayMesh:
+	var b := MB.new()
+	b.quad(Vector3(-0.5, -0.5, 0), Vector3(0.5, -0.5, 0), Vector3(0.5, 0.5, 0), Vector3(-0.5, 0.5, 0), Vector3.BACK, true)
+	return b.commit(null)
+
+## árvore e palmeira no mesmo desenho; UV2.x escolhe qual aparece
+static func _copa() -> ArrayMesh:
+	var b := MB.new()
+	b.u2 = Vector2(0, 0)
+	b.tube(Vector3.ZERO, Vector3(0, 3.0, 0), 0.20, 0.16, 3, false)
+	b.ball(Vector3(0, 4.9, 0), Vector3(2.7, 2.1, 2.7), 6, 4)
+	b.u2 = Vector2(1, 0)
+	b.tube(Vector3.ZERO, Vector3(1.1, 7.5, 0), 0.22, 0.12, 3, false)
+	for k in 7:
+		var a := TAU * k / 7.0
+		var d := Vector3(cos(a), 0, sin(a))
+		var l := Vector3(-d.z, 0, d.x) * 0.45
+		var o := Vector3(1.1, 7.45, 0)
+		var m := o + d * 1.9 + Vector3(0, 0.55, 0)
+		b.tri(o, m - l, m + l, (Vector3.UP * 2.0 + d).normalized())
+		b.tri(m - l, m + l, o + d * 3.6 - Vector3(0, 1.0, 0), (Vector3.UP + d).normalized())
+	return b.commit(null)
 
 static func _unit_cyl() -> ArrayMesh:
 	var b := MB.new()

@@ -47,6 +47,10 @@ func _ready() -> void:
 	env.sdfgi_enabled = false
 	env.volumetric_fog_enabled = false
 	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH # névoa por distância: some só do outro lado do arquipélago
+	env.fog_depth_begin = 150.0
+	env.fog_depth_end = 42000.0
+	env.fog_depth_curve = 0.55
 	env.fog_sky_affect = 0.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.glow_intensity = 0.85
@@ -105,7 +109,7 @@ func apply_quality() -> void:
 	env.adjustment_brightness = 1.0
 	_dyn = 1.0
 	_apply_scale()
-	env.fog_density = 0.00048 if u else 0.0042
+	env.fog_density = 0.80
 	update_sky()
 
 func _apply_scale() -> void:

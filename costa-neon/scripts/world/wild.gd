@@ -19,7 +19,7 @@ static func build(c: ChunkData) -> void:
 			var a := TAU * k / 7.0
 			c.glow("halo", Vector3(VULCAO.x + cos(a) * 50.0, y + 14.0, VULCAO.y + sin(a) * 50.0), Vector3.ONE * 75.0, Color(1.0, 0.3, 0.05, 0.3))
 
-## só os volumes construídos, para o mapa visto de longe (tools/bake_city.gd)
+## só os volumes construídos, para o mapa visto de longe (tools/bake_far.gd)
 static func volumes(c: ChunkData) -> void:
 	if Terra.shore(c.o.x, c.o.y) > 230.0: return
 	var air := Terra.air_at(c.o, 60.0)

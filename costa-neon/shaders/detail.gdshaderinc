@@ -22,6 +22,9 @@
 uniform sampler2DArray det_n : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2DArray det_h : repeat_enable, filter_linear_mipmap_anisotropic;
 
+// tinta escolhida em sRGB -> albedo: metade do caminho até o linear, para a cor não desbotar ao sol (far_city.gdshader usa a mesma conta)
+vec3 pint(vec3 c) { return c * (c * 0.62 + 0.38); }
+
 // inclinação da superfície; x ao longo de T, y ao longo de B (B aponta para o topo da imagem)
 vec2 det_xy(vec2 uv, float layer) { return texture(det_n, vec3(uv, layer)).rg * 2.0 - 1.0; }
 // multiplicador de cor, 1 = neutro
