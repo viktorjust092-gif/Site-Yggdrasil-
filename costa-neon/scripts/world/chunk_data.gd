@@ -76,7 +76,8 @@ func _verde() -> void:
 	for c: Array in cols:
 		var s: Vector3 = c[1]
 		if s.x > 100.0 or minf(s.x, s.z) > 44.0: continue # o próprio piso do chunk
-		cs.append_array([c[0].x, c[0].z, s.x * 0.5, s.z * 0.5, cos(c[2]), sin(c[2])])
+		var yaw: float = c[2] if c[2] is float else (c[2] as Basis).get_euler().y
+		cs.append_array([c[0].x, c[0].z, s.x * 0.5, s.z * 0.5, cos(yaw), sin(yaw)])
 	for i in range(0, pisos.size(), 4): cs.append_array([pisos[i], pisos[i + 1], pisos[i + 2], pisos[i + 3], 1.0, 0.0])
 	for b: Array in parking: cs.append_array([b[0].x, b[0].z, 1.2, 2.6, cos(b[1]), sin(b[1])])
 	var vs := PackedFloat32Array()
@@ -641,8 +642,8 @@ func _mobilia(d: Vector2, l: Vector2, y: float, ln: float, arm: int, dist: int) 
 	var h := absi(hash(Vector3i(cx, cz, int(d.x * 3.0 + d.y * 5.0 + l.x * 11.0 + l.y * 17.0))))
 	var rua := atan2(-l.x, -l.y)                 # +Z da peça aponta para a rua
 	var cor: Color = TROPIC[h % 8]
-	if ln > 40.0 and h % 5 < 2:
-		var p := o + d * 34.6 + l * 9.35
+	if ln > 58.0 and h % 5 < 2: # a 49 m: longe das entradas das lojas, que ficam a 36 m
+		var p := o + d * 49.0 + l * 9.35
 		if hw_near and Terra.road_at(p).x < 13.0: return
 		if h % 5 == 0 or dist != MapData.D.CENTRO:
 			kit("ponto", Vector3(p.x, y, p.y), rua, Vector3.ONE, cor)

@@ -711,7 +711,7 @@ func t_lojas() -> void:
 	var bad := []
 	for e: Array in Places.LIST:
 		await go(G.places.pos[e[1]] + Vector3.UP * 0.4)
-		if G.main.world.ground_y(pl.global_position) > pl.global_position.y + 0.5 or pl.global_position.distance_to(G.places.pos[e[1]]) > 2.0: bad.append(e[1])
+		if MapData.height(pl.global_position.x, pl.global_position.z) > pl.global_position.y + 0.5 or pl.global_position.distance_to(G.places.pos[e[1]]) > 2.0: bad.append(e[1])
 		if e[0] == "oficina":
 			var v: Vehicle = G.traffic.take("sedan", G.places.road[e[1]][0], G.places.road[e[1]][1])
 			G.traffic.adopt(v)
